@@ -2,6 +2,9 @@ cmake_minimum_required(VERSION 3.12)
 
 project(ftpd VERSION 3.2.2)
 
+# SpeedyFTP: ftpd with transfers that keep moving (see README.md)
+set(SPEEDYFTP_VERSION "1.0.0")
+
 set(FTPD_PATCH "")
 
 find_package(Patch REQUIRED)
@@ -52,7 +55,7 @@ endif()
 target_compile_features(${FTPD_TARGET} PRIVATE cxx_std_20)
 target_include_directories(${FTPD_TARGET} PRIVATE include)
 target_compile_definitions(${FTPD_TARGET} PRIVATE
-	STATUS_STRING="${PROJECT_NAME} v${PROJECT_VERSION}${FTPD_PATCH}"
+	STATUS_STRING="SpeedyFTP v${SPEEDYFTP_VERSION}"
 	IMGUI_DISABLE_OBSOLETE_FUNCTIONS=1
 	IMGUI_DISABLE_DEFAULT_SHELL_FUNCTIONS=1
 )
@@ -84,6 +87,7 @@ if(NINTENDO_SWITCH OR NINTENDO_3DS OR NINTENDO_DS)
 endif()
 
 target_sources(${FTPD_TARGET} PRIVATE
+	include/asyncFile.h
 	include/fs.h
 	include/ftpConfig.h
 	include/ftpServer.h
@@ -93,6 +97,7 @@ target_sources(${FTPD_TARGET} PRIVATE
 	include/platform.h
 	include/sockAddr.h
 	include/socket.h
+	source/asyncFile.cpp
 	source/fs.cpp
 	source/ftpConfig.cpp
 	source/ftpServer.cpp
@@ -313,9 +318,9 @@ elseif(NINTENDO_3DS)
 	)
 
 	ctr_generate_smdh(${FTPD_TARGET}.smdh
-		NAME "${PROJECT_NAME} pro"
-		DESCRIPTION "v${PROJECT_VERSION}${FTPD_PATCH}"
-		AUTHOR "(c) 2026 Michael Theall, Dave Murphy, TuxSH"
+		NAME "SpeedyFTP"
+		DESCRIPTION "v${SPEEDYFTP_VERSION} (ftpd ${PROJECT_VERSION})"
+		AUTHOR "Octoblimp; ftpd (c) Michael Theall, Dave Murphy, TuxSH"
 		ICON meta/icon.png
 	)
 

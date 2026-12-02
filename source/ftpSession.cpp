@@ -717,6 +717,7 @@ bool FtpSession::poll (std::vector<UniqueFtpSession> const &sessions_)
 
 	// poll for everything else
 	pollInfo.clear ();
+	bool asyncWait = false;
 	for (auto &session : sessions_)
 	{
 		if (session->m_commandSocket)
@@ -749,6 +750,16 @@ bool FtpSession::poll (std::vector<UniqueFtpSession> const &sessions_)
 			break;
 
 		case State::DATA_TRANSFER:
+#ifndef __NDS__
+			if (session->m_asyncWait)
+			{
+				// waiting on the disk thread, not the socket: leave the socket
+				// out (it would report ready and spin) and poll briefly instead
+				asyncWait = true;
+				break;
+			}
+#endif
+
 			// we need to transfer data
 			if (session->m_recv)
 			{
@@ -764,15 +775,23 @@ bool FtpSession::poll (std::vector<UniqueFtpSession> const &sessions_)
 		}
 	}
 
-	if (pollInfo.empty ())
+	if (pollInfo.empty () && !asyncWait)
 		return true;
 
 	// poll for activity
-	auto const rc = Socket::poll (pollInfo.data (), pollInfo.size (), 100ms);
-	if (rc < 0)
+	auto const timeout = asyncWait ? 4ms : 100ms;
+#ifndef __NDS__
+	if (pollInfo.empty ())
+		platform::Thread::sleep (timeout);
+	else
+#endif
 	{
-		error ("poll: %s\n", std::strerror (errno));
-		return false;
+		auto const rc = Socket::poll (pollInfo.data (), pollInfo.size (), timeout);
+		if (rc < 0)
+		{
+			error ("poll: %s\n", std::strerror (errno));
+			return false;
+		}
 	}
 
 	auto const now = std::time (nullptr);
@@ -861,6 +880,20 @@ bool FtpSession::poll (std::vector<UniqueFtpSession> const &sessions_)
 			}
 		}
 
+#ifndef __NDS__
+		if (session->m_asyncWait && session->m_state == State::DATA_TRANSFER)
+		{
+			// the disk thread may have caught up; carry on where it stopped
+			handled              = true;
+			session->m_asyncWait = false;
+			for (unsigned i = 0; i < 10; ++i)
+			{
+				if (!((*session).*(session->m_transfer)) ())
+					break;
+			}
+		}
+#endif
+
 		if (session->m_commandSocket && session->m_quitState == QuitState::WAIT_TRANSFER &&
 		    session->m_state == State::COMMAND)
 		{
@@ -920,6 +953,11 @@ void FtpSession::setState (State const state_, bool const closePasv_, bool const
 		}
 
 		m_devZero = false;
+#ifndef __NDS__
+		// a write in progress drains what was received before it closes
+		m_asyncFile.reset ();
+		m_asyncWait = false;
+#endif
 		m_file.close ();
 		m_dir.close ();
 		m_zStream.reset ();
@@ -1010,8 +1048,7 @@ bool FtpSession::dataAccept ()
 	}
 
 #ifndef __3DS__
-	m_dataSocket->setRecvBufferSize (SOCK_BUFFERSIZE);
-	m_dataSocket->setSendBufferSize (SOCK_BUFFERSIZE);
+	m_dataSocket->setLargeBuffers (SOCK_BUFFERSIZE);
 #endif
 
 	if (!m_dataSocket->setNonBlocking ())
@@ -1038,8 +1075,7 @@ bool FtpSession::dataConnect ()
 	if (!m_dataSocket)
 		return false;
 
-	m_dataSocket->setRecvBufferSize (SOCK_BUFFERSIZE);
-	m_dataSocket->setSendBufferSize (SOCK_BUFFERSIZE);
+	m_dataSocket->setLargeBuffers (SOCK_BUFFERSIZE);
 
 	if (!m_dataSocket->setNonBlocking ())
 		return false;
@@ -1538,6 +1574,12 @@ void FtpSession::xferFile (char const *const args_, XferFileMode const mode_)
 		setState (State::COMMAND, true, true);
 		return;
 	}
+
+#ifndef __NDS__
+	// binary transfers (nearly all of them) move the disk I/O off this thread
+	if (!m_devZero && !m_deflate && !m_ascii)
+		m_asyncFile = AsyncFile::create (std::move (m_file), mode_ != XferFileMode::RETR);
+#endif
 
 	setState (State::DATA_CONNECT, false, true);
 
@@ -2412,6 +2454,18 @@ bool FtpSession::retrieveTransfer ()
 					}
 				}
 			}
+#ifndef __NDS__
+			else if (m_asyncFile)
+			{
+				rc = m_asyncFile->read (ioBuffer);
+				if (rc < 0 && errno == EWOULDBLOCK)
+				{
+					// the worker has not read ahead yet; try again shortly
+					m_asyncWait = true;
+					return false;
+				}
+			}
+#endif
 			else
 				rc = m_file.read (ioBuffer);
 
@@ -2534,6 +2588,26 @@ bool FtpSession::storeTransfer ()
 				return false;
 			}
 
+#ifndef __NDS__
+			if (m_asyncFile)
+			{
+				// 226 only once every byte is on disk
+				auto const rc = m_asyncFile->finish ();
+				if (rc == 0)
+				{
+					m_asyncWait = true;
+					return false;
+				}
+
+				if (rc < 0)
+				{
+					sendResponse ("451 %s\r\n", std::strerror (errno));
+					setState (State::COMMAND, true, true);
+					return false;
+				}
+			}
+#endif
+
 			sendResponse ("226 OK\r\n");
 			setState (State::COMMAND, true, true);
 			return false;
@@ -2602,7 +2676,18 @@ bool FtpSession::storeTransfer ()
 	if (!m_devZero)
 	{
 		// write any pending data
+#ifndef __NDS__
+		auto const rc = m_asyncFile ? m_asyncFile->write (m_xferBuffer) : m_file.write (m_xferBuffer);
+		if (rc < 0 && errno == EWOULDBLOCK && m_asyncFile)
+		{
+			// every chunk is queued for the disk; stop reading the socket
+			// until one is free (TCP holds the rest at the sender)
+			m_asyncWait = true;
+			return false;
+		}
+#else
 		auto const rc = m_file.write (m_xferBuffer);
+#endif
 		if (rc <= 0)
 		{
 			// error writing data
@@ -3160,8 +3245,7 @@ void FtpSession::PASV (char const *args_)
 	}
 
 	// set the socket options
-	m_pasvSocket->setRecvBufferSize (SOCK_BUFFERSIZE);
-	m_pasvSocket->setSendBufferSize (SOCK_BUFFERSIZE);
+	m_pasvSocket->setLargeBuffers (SOCK_BUFFERSIZE);
 
 	// create an address to bind
 	sockaddr_in addr = m_commandSocket->sockName ();

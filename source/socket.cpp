@@ -257,6 +257,25 @@ bool Socket::setSendBufferSize (std::size_t const size_)
 	return true;
 }
 
+void Socket::setLargeBuffers (std::size_t const max_)
+{
+	// stacks differ in what they accept (the 3DS's is stricter than a PC's),
+	// so step down from max_ until the size is taken
+	int const opts[] = {SO_RCVBUF, SO_SNDBUF};
+	for (auto const opt : opts)
+	{
+		for (auto size = max_; size >= 4096; size /= 2)
+		{
+			int const value = size;
+			if (::setsockopt (m_fd, SOL_SOCKET, opt, &value, sizeof (value)) == 0)
+			{
+				debug ("setsockopt(%s, %zu)\n", opt == SO_RCVBUF ? "SO_RCVBUF" : "SO_SNDBUF", size);
+				break;
+			}
+		}
+	}
+}
+
 #ifndef __NDS__
 bool Socket::joinMulticastGroup (SockAddr const &addr_, SockAddr const &iface_)
 {

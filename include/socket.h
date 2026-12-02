@@ -121,6 +121,10 @@ public:
 	/// \param size_ Buffer size
 	bool setSendBufferSize (std::size_t size_);
 
+	/// \brief Set the largest receive and send buffers the stack allows
+	/// \param max_ Largest size to try; halved on each refusal
+	void setLargeBuffers (std::size_t max_);
+
 #ifndef __NDS__
 	/// \brief Join multicast group
 	/// \param addr_ Multicast group address

@@ -22,6 +22,7 @@
 
 #pragma once
 
+#include "asyncFile.h"
 #include "fs.h"
 #include "ftpConfig.h"
 #include "ioBuffer.h"
@@ -103,14 +104,14 @@ private:
 	/// \brief Amount of file position history to keep
 	constexpr static auto POSITION_HISTORY = 60;
 #elif defined(__3DS__)
-	/// \brief Socket buffer size
-	constexpr static auto SOCK_BUFFERSIZE = 32768;
+	/// \brief Largest socket buffer size to ask for (stepped down if refused)
+	constexpr static auto SOCK_BUFFERSIZE = 0x40000;
 
 	/// \brief Amount of file position history to keep
 	constexpr static auto POSITION_HISTORY = 100;
 #else
-	/// \brief Socket buffer size
-	constexpr static auto SOCK_BUFFERSIZE = XFER_BUFFERSIZE;
+	/// \brief Largest socket buffer size to ask for (stepped down if refused)
+	constexpr static auto SOCK_BUFFERSIZE = 4 * 1024 * 1024;
 
 	/// \brief Amount of file position history to keep
 	constexpr static auto POSITION_HISTORY = 300;
@@ -339,6 +340,14 @@ private:
 
 	/// \brief File being transferred
 	fs::File m_file;
+
+#ifndef __NDS__
+	/// \brief Binary file transfer with its disk I/O on a worker thread
+	std::unique_ptr<AsyncFile> m_asyncFile;
+
+	/// \brief The transfer is waiting on m_asyncFile, not on the data socket
+	bool m_asyncWait = false;
+#endif
 
 	/// \brief Directory being transferred
 	fs::Dir m_dir;

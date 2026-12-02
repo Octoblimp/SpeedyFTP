@@ -1,3 +1,66 @@
+# SpeedyFTP
+
+FTP server for 3DS/Switch/Linux that keeps big transfers moving. SpeedyFTP is a
+fork of [mtheall/ftpd](https://github.com/mtheall/ftpd) (v3.2.2), built for
+multi-gigabyte files like disk images, where stock ftpd's speed tends to swing
+from 1 MB/s down to 0 B/s and back.
+
+## What's different from ftpd
+
+**Disk I/O has its own thread.** In ftpd, the thread that services the sockets
+also writes to the SD card. One slow SD write (they can take hundreds of
+milliseconds) means nothing reads the socket for that long. The TCP window
+fills, your PC stops sending and backs off, and the speed graph drops to 0 B/s.
+SpeedyFTP passes binary uploads and downloads through a 2 MiB ring of 256 KiB
+chunks, and a worker thread moves those chunks to and from the card. The network
+side only copies memory, so it never waits on the disk.
+
+**The network thread comes before the UI.** ftpd ran its server thread at a lower
+priority than the UI thread on the same core, so every UI frame was time nobody
+serviced the sockets. SpeedyFTP's server thread runs ahead of the UI. It spends
+most of its time blocked on the network, so the UI still runs smoothly. On a
+New 3DS, the disk worker gets the third CPU core to itself.
+
+**Bigger socket buffers.** The data sockets ask for up to 256 KiB (3DS) or
+4 MiB (PC/Switch) instead of 32 KiB, stepping down to whatever the network
+stack accepts. The 3DS socket pool grows from 1 MiB to 4 MiB to match.
+
+**"226 OK" means the file is on disk.** ftpd confirmed an upload before
+flushing the last of it, so a client checking the size right away could see a
+short file. SpeedyFTP replies only after the final flush, and reports a write
+error (such as a full card) instead of a false success.
+
+**Interrupted uploads keep every received byte**, so your client can resume with
+REST, which most clients do automatically.
+
+ASCII-mode and MODE Z transfers, directory listings and everything else behave
+as they do in ftpd.
+
+### Install (3DS)
+
+Get `SpeedyFTP.cia` (install it with FBI) or `SpeedyFTP.3dsx` (Homebrew
+Launcher) from [Releases](https://github.com/Octoblimp/SpeedyFTP/releases). The
+CIA has its own title ID, so it installs alongside stock ftpd. Settings are
+shared with ftpd (`/config/ftpd/ftpd.cfg`), and the port is still 5000.
+
+For best results with large files, set your client to **binary** mode and
+**one** transfer at a time. Several parallel transfers split the 3DS's Wi-Fi
+between them.
+
+### Build (3DS)
+
+From devkitPro's msys2 shell, with `3ds-dev 3ds-curl 3ds-jansson patch`
+installed:
+
+```sh
+tools/build-3ds.sh          # dist/SpeedyFTP.3dsx
+MAKEROM=... BANNERTOOL=... tools/build-3ds.sh   # also dist/SpeedyFTP.cia
+```
+
+---
+
+*The rest of this README is ftpd's own documentation, which still applies.*
+
 # ftpd
 
 FTP Server for 3DS/Switch/Linux.

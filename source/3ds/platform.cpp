@@ -67,7 +67,9 @@ constexpr auto STACK_SIZE = 0x8000;
 /// \brief soc:u buffer alignment
 constexpr auto SOCU_ALIGN = 0x1000;
 /// \brief soc:u buffer size
-constexpr auto SOCU_BUFFERSIZE = 0x100000;
+/// (4 MiB: the socket buffers come out of this pool, and the data sockets now
+/// ask for up to 256 KiB each instead of 32 KiB)
+constexpr auto SOCU_BUFFERSIZE = 0x400000;
 
 static_assert (SOCU_BUFFERSIZE % SOCU_ALIGN == 0);
 
@@ -819,23 +821,53 @@ platform::steady_clock::time_point platform::steady_clock::now () noexcept
 class platform::Thread::privateData_t
 {
 public:
-	privateData_t ()
+	privateData_t () = default;
+
+	~privateData_t ()
 	{
+		// a thread is made per file transfer now, so its stack must not leak
 		if (thread)
+		{
+			threadJoin (thread, U64_MAX);
 			threadFree (thread);
+		}
 	}
 
 	/// \brief Parameterized constructor
 	/// \param func_ Thread entry point
 	privateData_t (std::function<void ()> &&func_) : thread (nullptr), func (std::move (func_))
 	{
-		// use next-lower priority
-		s32 priority = 0x30;
-		svcGetThreadPriority (&priority, CUR_THREAD_HANDLE);
-		priority = std::clamp<s32> (priority, 0x18, 0x3F - 1) + 1;
+		s32 current = 0x30;
+		svcGetThreadPriority (&current, CUR_THREAD_HANDLE);
 
-		// use appcore
-		thread = threadCreate (&privateData_t::threadFunc, this, STACK_SIZE, priority, 0, false);
+		s32 priority;
+		int core = 0;
+		if (!threadGetCurrent ())
+		{
+			// made by the main (UI) thread: this is the FTP server thread.
+			// Upstream ran it one step *below* the UI, so every frame drawn
+			// was time nobody serviced the sockets and transfers stuttered.
+			// It runs ahead of the UI now; it spends nearly all its time
+			// blocked in poll/recv/send, so the UI still gets the CPU.
+			priority = current - 1;
+		}
+		else
+		{
+			// made by the server thread: a file transfer's disk worker. Same
+			// priority as the server, so it too runs ahead of the UI, and on a
+			// New 3DS it gets the third core to itself.
+			priority = current;
+
+			bool isNew3DS = false;
+			if (R_SUCCEEDED (APT_CheckNew3DS (&isNew3DS)) && isNew3DS)
+				core = 2;
+		}
+
+		priority = std::clamp<s32> (priority, 0x18, 0x3F);
+
+		thread = threadCreate (&privateData_t::threadFunc, this, STACK_SIZE, priority, core, false);
+		if (!thread && core != 0)
+			thread = threadCreate (&privateData_t::threadFunc, this, STACK_SIZE, priority, 0, false);
 		assert (thread);
 	}
 
