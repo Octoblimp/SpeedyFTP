@@ -331,7 +331,7 @@ void FtpServer::draw ()
 			    title.size (),
 #ifdef __3DS__
 			    // the 3DS title bar shares its row with the clock and free space
-			    "SpeedyFTP %s###ftpd",
+			    SHORT_STATUS_STRING " %s###ftpd",
 #else
 			    STATUS_STRING " %s###ftpd",
 #endif
