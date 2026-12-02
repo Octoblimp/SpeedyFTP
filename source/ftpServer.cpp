@@ -329,7 +329,12 @@ void FtpServer::draw ()
 			auto const serverLock = std::scoped_lock (m_lock);
 			std::snprintf (title.data (),
 			    title.size (),
+#ifdef __3DS__
+			    // the 3DS title bar shares its row with the clock and free space
+			    "SpeedyFTP %s###ftpd",
+#else
 			    STATUS_STRING " %s###ftpd",
+#endif
 			    m_socket ? m_name.c_str () : "Waiting for WiFi...");
 		}
 

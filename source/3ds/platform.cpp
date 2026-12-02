@@ -540,7 +540,7 @@ void drawStatus ()
 	// draw current timestamp
 	char timeBuffer[16];
 	auto const now = std::time (nullptr);
-	std::strftime (timeBuffer, sizeof (timeBuffer), "%H:%M:%S", std::localtime (&now));
+	std::strftime (timeBuffer, sizeof (timeBuffer), "%H:%M", std::localtime (&now));
 
 	// draw free space
 	char buffer[64];

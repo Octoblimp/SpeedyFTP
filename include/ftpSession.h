@@ -104,8 +104,9 @@ private:
 	/// \brief Amount of file position history to keep
 	constexpr static auto POSITION_HISTORY = 60;
 #elif defined(__3DS__)
-	/// \brief Largest socket buffer size to ask for (stepped down if refused)
-	constexpr static auto SOCK_BUFFERSIZE = 0x40000;
+	/// \brief Socket buffer size. Measured on hardware: 0xF000 and 0x8000 upload at ~2.5 MB/s,
+	/// but 0xFFFF and anything >= 0x10000 drop uploads to 13-70 KiB/s. Keep it below 64 KiB.
+	constexpr static auto SOCK_BUFFERSIZE = 0xF000;
 
 	/// \brief Amount of file position history to keep
 	constexpr static auto POSITION_HISTORY = 100;

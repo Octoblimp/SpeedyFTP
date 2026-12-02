@@ -15,6 +15,8 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 build="$root/build-3ds"
 dist="$root/dist"
 DEVKITPRO="${DEVKITPRO:-/opt/devkitpro}"
+# under msys2, stop -DFTPDCONFIG="/config/..." being rewritten into a Windows path
+export MSYS2_ARG_CONV_EXCL="-DFTPDCONFIG${MSYS2_ARG_CONV_EXCL:+;$MSYS2_ARG_CONV_EXCL}"
 
 "$DEVKITPRO/portlibs/3ds/bin/arm-none-eabi-cmake" -S "$root" -B "$build" -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build "$build"
