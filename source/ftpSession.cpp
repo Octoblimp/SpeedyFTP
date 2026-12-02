@@ -298,12 +298,57 @@ std::string buildPath (std::string_view const cwd_, std::string_view const args_
 	return path;
 }
 
+#ifndef __NDS__
+/// \brief A released AsyncFile still finishing on its own thread
+struct DrainingFile
+{
+	/// \brief Resolved path of the file
+	std::string path;
+	/// \brief The file
+	std::unique_ptr<AsyncFile> file;
+};
+
+/// \brief Files of canceled or closed transfers that are still finishing.
+/// Only the server thread touches this list.
+std::vector<DrainingFile> s_draining;
+
+/// \brief Destroy the draining files whose worker is done
+void reapDraining ()
+{
+	s_draining.erase (std::remove_if (std::begin (s_draining),
+	                      std::end (s_draining),
+	                      [] (DrainingFile const &d_) { return d_.file->exited (); }),
+	    std::end (s_draining));
+}
+
+/// \brief Wait until nothing is still writing path_
+/// (a retry must not see a short size or write beside the old transfer)
+void waitForDrain (std::string const &path_)
+{
+	for (auto const &d : s_draining)
+	{
+		if (d.path != path_)
+			continue;
+
+		while (!d.file->exited ())
+			platform::Thread::sleep (10ms);
+	}
+
+	reapDraining ();
+}
+#endif
+
 /// \brief Build resolved path from a parent and child
 /// \param cwd_ Parent directory
 /// \param args_ Child component
 std::string buildResolvedPath (std::string_view const cwd_, std::string_view const args_)
 {
-	return resolvePath (buildPath (cwd_, args_));
+	auto path = resolvePath (buildPath (cwd_, args_));
+#ifndef __NDS__
+	if (!path.empty ())
+		waitForDrain (path);
+#endif
+	return path;
 }
 
 /// \brief Encode local text as NVT-ASCII
@@ -470,7 +515,29 @@ FtpSession::~FtpSession ()
 	closeCommand ();
 	closePasv ();
 	closeData ();
+#ifndef __NDS__
+	retireAsyncFile ();
+#endif
 }
+
+#ifndef __NDS__
+void FtpSession::retireAsyncFile ()
+{
+	m_asyncWait = false;
+	if (!m_asyncFile)
+		return;
+
+	// never wait on the SD card here: the server thread would freeze every session
+	m_asyncFile->release ();
+	s_draining.push_back ({std::move (m_asyncPath), std::move (m_asyncFile)});
+	m_asyncPath.clear ();
+}
+
+void FtpSession::drainAll ()
+{
+	s_draining.clear ();
+}
+#endif
 
 FtpSession::FtpSession (FtpConfig &config_, UniqueSocket commandSocket_)
     : m_config (config_),
@@ -670,6 +737,10 @@ UniqueFtpSession FtpSession::create (FtpConfig &config_, UniqueSocket commandSoc
 
 bool FtpSession::poll (std::vector<UniqueFtpSession> const &sessions_)
 {
+#ifndef __NDS__
+	reapDraining ();
+#endif
+
 	// poll for pending close sockets first
 	std::vector<Socket::PollInfo> pollInfo;
 	for (auto &session : sessions_)
@@ -894,6 +965,16 @@ bool FtpSession::poll (std::vector<UniqueFtpSession> const &sessions_)
 		}
 #endif
 
+		// the client hung up its command connection (FileZilla does this when a
+		// transfer is canceled): stop the transfer instead of carrying on alone
+		if (!session->m_commandSocket &&
+		    (session->m_state == State::DATA_CONNECT || session->m_state == State::DATA_TRANSFER))
+		{
+			info ("Transfer canceled: client disconnected\n");
+			session->setState (State::COMMAND, true, true);
+			continue;
+		}
+
 		if (session->m_commandSocket && session->m_quitState == QuitState::WAIT_TRANSFER &&
 		    session->m_state == State::COMMAND)
 		{
@@ -954,9 +1035,8 @@ void FtpSession::setState (State const state_, bool const closePasv_, bool const
 
 		m_devZero = false;
 #ifndef __NDS__
-		// a write in progress drains what was received before it closes
-		m_asyncFile.reset ();
-		m_asyncWait = false;
+		// a write in progress keeps what was received; it finishes in the background
+		retireAsyncFile ();
 #endif
 		m_file.close ();
 		m_dir.close ();
@@ -1578,7 +1658,10 @@ void FtpSession::xferFile (char const *const args_, XferFileMode const mode_)
 #ifndef __NDS__
 	// binary transfers (nearly all of them) move the disk I/O off this thread
 	if (!m_devZero && !m_deflate && !m_ascii)
+	{
 		m_asyncFile = AsyncFile::create (std::move (m_file), mode_ != XferFileMode::RETR);
+		m_asyncPath = path;
+	}
 #endif
 
 	setState (State::DATA_CONNECT, false, true);

@@ -76,6 +76,11 @@ public:
 	/// \param sessions_ Sessions to poll
 	static bool poll (std::vector<UniqueFtpSession> const &sessions_);
 
+#ifndef __NDS__
+	/// \brief Wait for every canceled transfer's file to finish (server shutdown)
+	static void drainAll ();
+#endif
+
 private:
 	/// \brief Command buffer size
 	constexpr static auto COMMAND_BUFFERSIZE = 4096;
@@ -348,6 +353,11 @@ private:
 
 	/// \brief The transfer is waiting on m_asyncFile, not on the data socket
 	bool m_asyncWait = false;
+	/// \brief Resolved path of m_asyncFile
+	std::string m_asyncPath;
+
+	/// \brief Hand m_asyncFile to the background list without waiting on it
+	void retireAsyncFile ();
 #endif
 
 	/// \brief Directory being transferred

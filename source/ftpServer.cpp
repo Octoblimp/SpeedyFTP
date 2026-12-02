@@ -212,6 +212,10 @@ FtpServer::~FtpServer ()
 
 #ifndef __NDS__
 	m_thread.join ();
+
+	// let canceled uploads finish writing before the app exits
+	m_sessions.clear ();
+	FtpSession::drainAll ();
 #endif
 
 #ifndef CLASSIC

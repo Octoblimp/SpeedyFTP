@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.12)
 project(ftpd VERSION 3.2.2)
 
 # SpeedyFTP: ftpd with transfers that keep moving (see README.md)
-set(SPEEDYFTP_VERSION "1.0.2")
+set(SPEEDYFTP_VERSION "1.0.3")
 
 set(FTPD_PATCH "")
 

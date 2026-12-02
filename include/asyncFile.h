@@ -63,6 +63,13 @@ public:
 	///          -1 with errno set on error
 	int finish ();
 
+	/// \brief Let go without waiting: a write keeps what was received and
+	/// finishes in the background, a read stops. Poll exited() before destroying.
+	void release ();
+
+	/// \brief Whether the worker thread has returned (destroying is then instant)
+	bool exited ();
+
 private:
 	AsyncFile (fs::File file_, bool write_);
 
@@ -100,6 +107,8 @@ private:
 	bool m_done = false;
 	/// \brief Worker should stop now
 	bool m_stop = false;
+	/// \brief Worker thread has returned
+	bool m_exited = false;
 	/// \brief First error seen by the worker (errno value)
 	int m_error = 0;
 

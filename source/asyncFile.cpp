@@ -42,6 +42,12 @@ constexpr std::size_t CHUNK_COUNT = 8;
 ///////////////////////////////////////////////////////////////////////////
 AsyncFile::~AsyncFile ()
 {
+	release ();
+	m_thread.join ();
+}
+
+void AsyncFile::release ()
+{
 	{
 		auto const lock = std::scoped_lock (m_mutex);
 		if (m_write)
@@ -59,7 +65,12 @@ AsyncFile::~AsyncFile ()
 	}
 
 	m_cv.notify_all ();
-	m_thread.join ();
+}
+
+bool AsyncFile::exited ()
+{
+	auto const lock = std::scoped_lock (m_mutex);
+	return m_exited;
 }
 
 AsyncFile::AsyncFile (fs::File file_, bool const write_) : m_file (std::move (file_)), m_write (write_)
@@ -215,6 +226,9 @@ void AsyncFile::threadFunc ()
 		writeLoop ();
 	else
 		readLoop ();
+
+	auto const lock = std::scoped_lock (m_mutex);
+	m_exited        = true;
 }
 
 void AsyncFile::readLoop ()
