@@ -25,6 +25,7 @@
 #include <cerrno>
 #include <cstdio>
 #include <cstring>
+#include <new>
 
 namespace
 {
@@ -42,6 +43,9 @@ constexpr std::size_t CHUNK_COUNT = 8;
 ///////////////////////////////////////////////////////////////////////////
 AsyncFile::~AsyncFile ()
 {
+	if (!m_thread.started ())
+		return;
+
 	release ();
 	m_thread.join ();
 }
@@ -73,22 +77,39 @@ bool AsyncFile::exited ()
 	return m_exited;
 }
 
-AsyncFile::AsyncFile (fs::File file_, bool const write_) : m_file (std::move (file_)), m_write (write_)
+AsyncFile::AsyncFile (bool const write_) : m_write (write_)
 {
-	m_chunks.reserve (CHUNK_COUNT);
-	m_sizes.resize (CHUNK_COUNT, 0);
-	for (std::size_t i = 0; i < CHUNK_COUNT; ++i)
-		m_chunks.emplace_back (new char[CHUNK_SIZE]);
-
-	// whole chunks go straight to the file; no extra stdio copy is needed
-	m_file.setBufferSize (CHUNK_SIZE);
 }
 
-std::unique_ptr<AsyncFile> AsyncFile::create (fs::File file_, bool const write_)
+std::unique_ptr<AsyncFile> AsyncFile::create (fs::File &file_, bool const write_)
 {
-	auto file = std::unique_ptr<AsyncFile> (new AsyncFile (std::move (file_), write_));
+	auto file = std::unique_ptr<AsyncFile> (new (std::nothrow) AsyncFile (write_));
+	if (!file)
+		return nullptr;
+
+	// several transfers at once each want a ring: when memory runs short the
+	// caller does plain file I/O instead of failing the transfer
+	file->m_chunks.reserve (CHUNK_COUNT);
+	file->m_sizes.resize (CHUNK_COUNT, 0);
+	for (std::size_t i = 0; i < CHUNK_COUNT; ++i)
+	{
+		auto chunk = std::unique_ptr<char[]> (new (std::nothrow) char[CHUNK_SIZE]);
+		if (!chunk)
+			return nullptr;
+		file->m_chunks.emplace_back (std::move (chunk));
+	}
+
+	file->m_file = std::move (file_);
+	// whole chunks go straight to the file; no extra stdio copy is needed
+	file->m_file.setBufferSize (CHUNK_SIZE);
 	auto const p = file.get ();
 	file->m_thread = platform::Thread ([p] () { p->threadFunc (); });
+	if (!file->m_thread.started ())
+	{
+		file_ = std::move (file->m_file);
+		return nullptr;
+	}
+
 	return file;
 }
 

@@ -1,9 +1,25 @@
 # SpeedyFTP
 
-FTP server for 3DS/Switch/Linux that keeps big transfers moving. SpeedyFTP is a
-fork of [mtheall/ftpd](https://github.com/mtheall/ftpd) (v3.2.2), built for
-multi-gigabyte files like disk images, where stock ftpd's speed tends to swing
-from 1 MB/s down to 0 B/s and back.
+An FTP server for the Nintendo 3DS that keeps big transfers moving. SpeedyFTP
+is a fork of [mtheall/ftpd](https://github.com/mtheall/ftpd) (v3.2.2), built
+for multi-gigabyte files like disk images, where stock ftpd's speed tends to
+swing from 1 MB/s down to 0 B/s and back.
+
+SpeedyFTP is 3DS only. ftpd's NDS and Switch code is still in the tree, but
+SpeedyFTP doesn't build, test or release for those systems.
+
+## Download
+
+Get these from [Releases](https://github.com/Octoblimp/SpeedyFTP/releases):
+
+| File              | How to run it                                   |
+|-------------------|-------------------------------------------------|
+| `SpeedyFTP.cia`   | Install with FBI; it shows up on the HOME Menu  |
+| `SpeedyFTP.3dsx`  | Put it in `/3ds/` and start it from the Homebrew Launcher |
+
+The CIA has its own title ID, so it installs alongside stock ftpd, and FBI
+shows its version. Settings are shared with ftpd (`/config/ftpd/ftpd.cfg`),
+and the port is still 5000.
 
 ## What's different from ftpd
 
@@ -21,211 +37,94 @@ serviced the sockets. SpeedyFTP's server thread runs ahead of the UI. It spends
 most of its time blocked on the network, so the UI still runs smoothly. On a
 New 3DS, the disk worker gets the third CPU core to itself.
 
-**Bigger socket buffers.** The data sockets ask for up to 256 KiB (3DS) or
-4 MiB (PC/Switch) instead of 32 KiB, stepping down to whatever the network
-stack accepts. The 3DS socket pool grows from 1 MiB to 4 MiB to match.
+**Socket buffers sized for the 3DS.** Measured on hardware: 32 KiB data socket
+buffers upload at about 2.5 MB/s, while 64 KiB and up make uploads crawl at
+13-70 KiB/s. The 3DS socket pool grows from 1 MiB to 4 MiB.
 
 **"226 OK" means the file is on disk.** ftpd confirmed an upload before
 flushing the last of it, so a client checking the size right away could see a
 short file. SpeedyFTP replies only after the final flush, and reports a write
 error (such as a full card) instead of a false success.
 
-**Interrupted uploads keep every received byte**, so your client can resume with
-REST, which most clients do automatically.
+**Canceled transfers stop right away.** When your client cancels or drops the
+connection, SpeedyFTP notices at once, keeps every byte it received (so the
+client can resume with REST, which most do automatically) and finishes writing
+in the background while it serves the next request.
+
+**Parallel transfers that don't take the console down.** The 3DS network
+service only has room for a handful of connections: measured on hardware, a
+fifth transfer at once fails. SpeedyFTP serves up to 4 connections at once;
+any more wait to be let in until one finishes. If a connection still runs
+short of socket memory, SpeedyFTP keeps retrying for a few seconds instead of
+failing the transfer.
+
+**A hiccup doesn't drop everyone.** In ftpd, one failed `accept()` or `poll()`
+(the 3DS runs short of socket memory now and then) tore down every session
+and the listener, and a failed re-bind could leave the port refusing all
+connections until the app was restarted ([ftpd #223](https://github.com/mtheall/ftpd/issues/223)).
+SpeedyFTP retries those instead, as proposed in
+[ftpd #221](https://github.com/mtheall/ftpd/pull/221).
+
+**Listings survive bad dates.** Some SD card folders (No-Intro ROM sets are a
+known case) have corrupt file dates that came out as years like 65196 and
+broke FileZilla and WinSCP ([ftpd #201](https://github.com/mtheall/ftpd/issues/201)).
+Those now list as 1970.
+
+**START asks before cutting a transfer short.** If a transfer is running,
+START (or Menu, Quit) asks first; press START again to quit anyway
+([ftpd #122](https://github.com/mtheall/ftpd/issues/122)).
+
+**Checksums.** `XCRC` and `HASH` (CRC32) let a client check a file without
+downloading it ([ftpd #120](https://github.com/mtheall/ftpd/issues/120)). They
+run off the network thread, so other transfers keep going meanwhile.
+
+**STOU works.** It stores the upload under a name nothing in the folder has
+yet (`name`, `name.1`, `name.2`, ...) and says which in its `150 FILE:` reply.
 
 ASCII-mode and MODE Z transfers, directory listings and everything else behave
 as they do in ftpd.
 
-### Install (3DS)
+## Tips
 
-Get `SpeedyFTP.cia` (install it with FBI) or `SpeedyFTP.3dsx` (Homebrew
-Launcher) from [Releases](https://github.com/Octoblimp/SpeedyFTP/releases). The
-CIA has its own title ID, so it installs alongside stock ftpd. Settings are
-shared with ftpd (`/config/ftpd/ftpd.cfg`), and the port is still 5000.
+- Use **binary** mode for anything that isn't plain text.
+- Parallel transfers share the 3DS's Wi-Fi, so they don't add speed. One or
+  two at a time is best. FileZilla's default of 2 transfers (plus its browsing
+  connection) fits; don't set it above 3 (Settings, Transfers, Maximum
+  simultaneous transfers).
+- Your SD card sets the upload speed for new files as much as Wi-Fi does. A
+  slow card shows up as the speed dropping once the 2 MiB buffer is full.
 
-For best results with large files, set your client to **binary** mode and
-**one** transfer at a time. Several parallel transfers split the 3DS's Wi-Fi
-between them.
+## Controls
 
-### Build (3DS)
+| Button       | Action                                               |
+|--------------|------------------------------------------------------|
+| L / ZL       | Scroll the log up (stops it following new lines)     |
+| R / ZR       | Scroll the log down                                  |
+| X            | Follow the newest log lines again                    |
+| Y            | Toggle the menu                                      |
+| SELECT       | Toggle the backlight                                 |
+| START        | Exit (asks first if a transfer is running)           |
 
-From devkitPro's msys2 shell, with `3ds-dev 3ds-curl 3ds-jansson patch`
-installed:
+While the menu or a window is open, the buttons work as standard
+[Dear ImGui](https://github.com/ocornut/imgui) controls: A activates, B
+closes, X edits text, the D-Pad moves and the Circle Pad scrolls.
+
+The `/devZero` path is a fake file for testing network speed with no SD card
+involved:
 
 ```sh
-tools/build-3ds.sh          # dist/SpeedyFTP.3dsx
-MAKEROM=... BANNERTOOL=... tools/build-3ds.sh   # also dist/SpeedyFTP.cia
+curl ftp://<3ds-ip>:5000/devZero -o /dev/null      # download speed
+curl -T /dev/zero ftp://<3ds-ip>:5000/devZero      # upload speed
 ```
 
----
+## Supported commands
 
-*The rest of this README is ftpd's own documentation, which still applies.*
+ABOR, ALLO (no-op), APPE, CDUP, CWD, DELE, FEAT, HASH (CRC32), HELP, LIST,
+MDTM, MKD, MLSD, MLST, MODE, NLST, NOOP, OPTS, PASS, PASV, PORT, PWD, QUIT,
+REST, RETR, RMD, RNFR, RNTO, SITE, SIZE, STAT, STOR, STOU, STRU (no-op), SYST,
+TYPE, USER, XCRC, XCUP, XCWD, XMKD, XPWD, XRMD
 
-# ftpd
-
-FTP Server for 3DS/Switch/Linux.
-
-## Features
-
-- Appears to work well with a variety of clients.
-- Supports multiple simultaneous clients. The 3DS itself only appears to support enough sockets to perform 4-5 simultaneous data transfers, so it will help if you limit your FTP client to this many parallel requests.
-- Cutting-edge [graphics](#dear-imgui).
-- MODE Z
-
-- Exit on NDS/3DS with START button
-- Exit on Switch with PLUS button
-
-- Toggle backlight on NDS/3DS with SELECT button
-- Toggle backlight on Switch with MINUS button
-
-- Emulation of a /dev/zero (/devZero) device for network performance testing
-  - Example retrieve `curl ftp://192.168.1.115:5000/devZero -o /dev/null`
-  - Example send `curl -T /dev/zero ftp://192.168.1.115:5000/devZero`
-
-## Dear ImGui
-
-ftpd uses [Dear ImGui](https://github.com/ocornut/imgui) as its graphical backend.
-
-Standard Dear ImGui controller inputs are supported.
-
-- A
-  - Activate/Open/Toggle
-  - Tweak value with D-Pad (+ L/R to tweak slower/faster)
-- B
-  - Cancel/Close/Exit
-- X
-  - Edit text / on-screen keyboard
-- Y
-  - Tap: Toggle menu
-  - Hold + L/R: Focus windows
-- Left Stick
-  - Scroll
-  - Move window (when holding Y)
-- D-Pad
-  - Move
-  - Tweak values (when activated with A)
-  - Resize window (when holding Y)
-
-## Latest Builds
-
-NDS: https://mtheall.com/~mtheall/ftpd.nds
-
-CIA: https://mtheall.com/~mtheall/ftpd.cia
-
-3DSX: https://mtheall.com/~mtheall/ftpd.3dsx
-
-NRO: https://mtheall.com/~mtheall/ftpd.nro
-
-CIA QR Code
-
-![ftpd.cia](https://github.com/mtheall/ftpd/raw/master/ftpd-qr.png)
-
-## Classic Builds
-
-Classic builds use a console instead of Dear ImGui.
-
-CIA: https://mtheall.com/~mtheall/ftpd-classic.cia
-
-3DSX: https://mtheall.com/~mtheall/ftpd-classic.3dsx
-
-NRO: https://mtheall.com/~mtheall/ftpd-classic.nro
-
-CIA QR Code
-
-![ftpd-classic.cia](https://github.com/mtheall/ftpd/raw/master/ftpd-classic-qr.png)
-
-## Build and install
-
-You must set up the [development environment](https://devkitpro.org/wiki/Getting_Started).
-
-### NDS
-
-The following pacman packages are required to build `nds/ftpd.nds`:
-
-	devkitARM
-	dswifi
-	libfat-nds
-	libnds
-
-They are available as part of the `nds-dev` meta-package.
-
-### 3DSX
-
-The following pacman packages are required to build `3ds/ftpd.3dsx`:
-
-    3dstools
-    devkitARM
-    libctru
-
-They are available as part of the `3ds-dev` meta-package.
-
-Build `3ds/ftpd.3dsx`:
-
-    make 3dsx
-
-### NRO
-
-The following pacman packages are required to build `switch/ftpd.nro`:
-
-    devkitA64
-    libnx
-    switch-tools
-    switch-libzstd
-
-The first three are available as part of the `switch-dev` meta-package. Additionally, ImageMagick is required for converting assets.
-
-Build `switch/ftpd.nro`:
-
-    make nro
-
-## Supported Commands
-
-- ABOR
-- ALLO (no-op)
-- APPE
-- CDUP
-- CWD
-- DELE
-- FEAT
-- HELP
-- LIST
-- MDTM
-- MKD
-- MLSD
-- MLST
-- MODE
-- NLST
-- NOOP
-- OPTS
-- PASS (no-op)
-- PASV
-- PORT
-- PWD
-- QUIT
-- REST
-- RETR
-- RMD
-- RNFR
-- RNTO
-- SITE
-- SIZE
-- STAT
-- STOR
-- STRU (no-op)
-- SYST
-- TYPE (no-op)
-- USER (no-op)
-- XCUP
-- XCWD
-- XMKD
-- XPWD
-- XRMD
-
-## Planned Commands
-
-- STOU
-
-## SITE commands
+### SITE commands
 
 | Command              |                          |
 |----------------------|--------------------------|
@@ -233,11 +132,37 @@ Build `switch/ftpd.nro`:
 | SITE USER <NAME>     | Set username             |
 | SITE PASS <PASS>     | Set password             |
 | SITE PORT <PORT>     | Set port                 |
-| SITE HOST <HOSTNAME> | Set hostname<sup>1</sup> |
+| SITE HOST <HOSTNAME> | Set mDNS hostname        |
 | SITE DEFLATE [0-9]   | Set deflate level        |
-| SITE MTIME [0\|1]    | Set getMTime<sup>2</sup> |
+| SITE MTIME [0\|1]    | Set getMTime<sup>1</sup> |
 | SITE SAVE            | Save config              |
 
-<sup>1</sup>mDNS hostname not available on NDS
+<sup>1</sup>Enabling gives listings real timestamps, at the cost of slower
+listings.
 
-<sup>2</sup>getMTime only on 3DS. Enabling will give timestamps at the expense of slow listings.
+## Building
+
+You need [devkitPro](https://devkitpro.org/wiki/Getting_Started) with
+`3ds-dev 3ds-curl 3ds-jansson patch` installed. From devkitPro's msys2 shell:
+
+```sh
+tools/build-3ds.sh                                # dist/SpeedyFTP.3dsx
+MAKEROM=... BANNERTOOL=... tools/build-3ds.sh     # also dist/SpeedyFTP.cia
+```
+
+makerom and bannertool aren't in devkitPro's repos; point `MAKEROM` and
+`BANNERTOOL` at your copies. The version comes from `SPEEDYFTP_VERSION` in
+`CMakeLists.txt` and is stamped into the title bar, the 3dsx and the CIA.
+
+The icon and banner are drawn by `tools/make-art.py` (needs Pillow and a bold
+TTF font).
+
+## Credits and license
+
+SpeedyFTP is built on [ftpd](https://github.com/mtheall/ftpd) by Michael
+Theall and its contributors, and like ftpd it is licensed under the GNU GPL
+v3 (see [LICENSE](LICENSE)).
+
+## AI Disclosure
+
+Claude Opus 5.5 was used to help make this project possible. Specifically, it found why ftpd's transfers stall on the 3DS and rewrote its transfer path, measured speeds and checked fixes on my console through Luma3DS's GDB stub, and made the icon and banner, then I tested every release by myself on real hardware.

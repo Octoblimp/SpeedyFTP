@@ -46,7 +46,9 @@ public:
 	/// \brief Wrap an open file
 	/// \param file_ File, already positioned (REST)
 	/// \param write_ Whether the file is written (STOR/APPE) or read (RETR)
-	static std::unique_ptr<AsyncFile> create (fs::File file_, bool write_);
+	/// \returns nullptr, leaving file_ untouched, when the buffers or the
+	///          worker thread cannot be had (many parallel transfers)
+	static std::unique_ptr<AsyncFile> create (fs::File &file_, bool write_);
 
 	/// \brief Read buffered file data into buffer_'s free area (RETR)
 	/// \returns bytes copied, 0 at end of file, -1 with errno set on error
@@ -71,7 +73,7 @@ public:
 	bool exited ();
 
 private:
-	AsyncFile (fs::File file_, bool write_);
+	AsyncFile (bool write_);
 
 	/// \brief Worker thread entry point
 	void threadFunc ();

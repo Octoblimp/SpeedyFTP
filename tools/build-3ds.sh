@@ -32,10 +32,15 @@ if [[ -z "$MAKEROM" || -z "$BANNERTOOL" ]]; then
 	exit 0
 fi
 
+# title version for FBI / the HOME Menu, from CMakeLists.txt's SPEEDYFTP_VERSION
+version="$(sed -n 's/^set(SPEEDYFTP_VERSION "\([0-9.]*\)")/\1/p' "$root/CMakeLists.txt")"
+IFS=. read -r vmajor vminor vmicro <<< "$version"
+titlever=$(( (vmajor << 10) | (vminor << 4) | vmicro ))
+
 meta="$build/cia-meta"
 mkdir -p "$meta"
 "$BANNERTOOL" makebanner -i "$root/meta/banner.png" -a "$root/meta/audio.wav" -o "$meta/banner.bnr"
-"$BANNERTOOL" makesmdh -s "SpeedyFTP" -l "Fast, steady FTP server" -p "Octoblimp; ftpd by mtheall" \
+"$BANNERTOOL" makesmdh -s "SpeedyFTP" -l "SpeedyFTP: fast, steady FTP server" -p "Octoblimp; ftpd by mtheall" \
 	-i "$root/meta/icon.png" -o "$meta/icon.icn"
 
 # makerom resolves the rsf's RomFs path from the working directory
@@ -43,5 +48,5 @@ cd "$build"
 "$MAKEROM" -f cia -o "$dist/SpeedyFTP.cia" -target t -exefslogo \
 	-elf "$build/ftpd.elf" -rsf "$root/meta/speedyftp-cia.rsf" \
 	-icon "$meta/icon.icn" -banner "$meta/banner.bnr" \
-	-DAPP_ROMFS=romfs
-echo "built $dist/SpeedyFTP.cia"
+	-ver "$titlever" -DVERSION_MAJOR="$vmajor" -DAPP_ROMFS=romfs
+echo "built $dist/SpeedyFTP.cia (v$version, title version $titlever)"

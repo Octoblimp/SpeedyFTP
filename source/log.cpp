@@ -28,6 +28,11 @@
 #include <imgui.h>
 #endif
 
+#if defined(__3DS__) && !defined(CLASSIC)
+#include <3ds.h>
+#endif
+
+#include <algorithm>
 #include <mutex>
 #include <ranges>
 #include <vector>
@@ -79,6 +84,13 @@ std::vector<Message> s_messages;
 /// \brief Log lock
 platform::Mutex s_lock;
 #endif
+
+#if defined(__3DS__) && !defined(CLASSIC)
+/// \brief Whether the log view sticks to the newest line (X turns it back on)
+bool s_follow = true;
+/// \brief Frames L or R has been held
+unsigned s_scrollFrames = 0;
+#endif
 }
 
 void drawLog ()
@@ -101,10 +113,12 @@ void drawLog ()
 	    MAX_LOGS;
 #endif
 
+	[[maybe_unused]] std::size_t erased = 0;
 	if (s_messages.size () > static_cast<unsigned> (maxLogs))
 	{
+		erased            = s_messages.size () - maxLogs;
 		auto const begin = std::begin (s_messages);
-		auto const end   = std::next (begin, s_messages.size () - maxLogs);
+		auto const end   = std::next (begin, erased);
 		s_messages.erase (begin, end);
 	}
 
@@ -148,9 +162,71 @@ void drawLog ()
 		ImGui::PopStyleColor ();
 	}
 
+#ifdef __3DS__
+	// L/ZL scrolls up and stops following new lines, R/ZR scrolls down,
+	// X follows the newest lines again. While a menu or popup is open the
+	// buttons belong to it instead.
+	if (!ImGui::IsPopupOpen ("", ImGuiPopupFlags_AnyPopupId))
+	{
+		auto const held = hidKeysHeld ();
+		auto const up   = (held & (KEY_L | KEY_ZL)) != 0;
+		auto const down = (held & (KEY_R | KEY_ZR)) != 0;
+
+		if (hidKeysDown () & KEY_X)
+			s_follow = true;
+
+		if (up)
+			s_follow = false;
+
+		auto const line = ImGui::GetTextLineHeightWithSpacing ();
+		auto scrollY    = ImGui::GetScrollY ();
+
+		// old lines dropped off the top: keep the lines being read in place
+		if (!s_follow)
+			scrollY -= erased * line;
+
+		if (up != down)
+		{
+			// a line per press; held, it waits a moment and then speeds up
+			++s_scrollFrames;
+			float step = 0.0f;
+			if (s_scrollFrames == 1)
+				step = line;
+			else if (s_scrollFrames > 15)
+				step = line * std::min (4.0f, 0.25f + (s_scrollFrames - 15) / 30.0f);
+
+			scrollY += up ? -step : step;
+		}
+		else
+			s_scrollFrames = 0;
+
+		if (!s_follow)
+			ImGui::SetScrollY (std::clamp (scrollY, 0.0f, ImGui::GetScrollMaxY ()));
+	}
+
+	if (s_follow)
+		ImGui::SetScrollHereY (1.0f);
+	else
+	{
+		// say why the view is not moving, and how to make it follow again
+		char const *const hint = "Paused - X: follow";
+		auto const size        = ImGui::CalcTextSize (hint);
+		auto const pad         = ImGui::GetStyle ().FramePadding;
+		auto const pos         = ImGui::GetWindowPos ();
+		auto const wsize       = ImGui::GetWindowSize ();
+		auto const p1 = ImVec2 (pos.x + wsize.x - size.x - 3 * pad.x - ImGui::GetStyle ().ScrollbarSize,
+		    pos.y + wsize.y - size.y - 3 * pad.y);
+		auto const p2          = ImVec2 (p1.x + size.x + 2 * pad.x, p1.y + size.y + 2 * pad.y);
+		auto const draw        = ImGui::GetForegroundDrawList ();
+		draw->AddRectFilled (p1, p2, ImGui::GetColorU32 (ImGuiCol_PopupBg), pad.y);
+		draw->AddRect (p1, p2, ImGui::GetColorU32 (ImGuiCol_Border), pad.y);
+		draw->AddText (ImVec2 (p1.x + pad.x, p1.y + pad.y), ImGui::GetColorU32 (ImGuiCol_Text), hint);
+	}
+#else
 	// auto-scroll if scroll bar is at end
 	if (ImGui::GetScrollY () >= ImGui::GetScrollMaxY ())
 		ImGui::SetScrollHereY (1.0f);
+#endif
 #endif
 }
 

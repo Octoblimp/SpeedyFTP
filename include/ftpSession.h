@@ -61,6 +61,9 @@ public:
 	/// \brief Whether session sockets are all inactive
 	bool dead ();
 
+	/// \brief Whether a transfer is under way (quitting would cut it short)
+	bool transferring () const;
+
 	/// \brief Draw session status
 	void draw ();
 
@@ -111,7 +114,8 @@ private:
 #elif defined(__3DS__)
 	/// \brief Socket buffer size. Measured on hardware: 0xF000 and 0x8000 upload at ~2.5 MB/s,
 	/// but 0xFFFF and anything >= 0x10000 drop uploads to 13-70 KiB/s. Keep it below 64 KiB.
-	constexpr static auto SOCK_BUFFERSIZE = 0xF000;
+	/// 0x8000 leaves the console's network service room for several transfers at once.
+	constexpr static auto SOCK_BUFFERSIZE = 0x8000;
 
 	/// \brief Amount of file position history to keep
 	constexpr static auto POSITION_HISTORY = 100;
@@ -122,6 +126,11 @@ private:
 	/// \brief Amount of file position history to keep
 	constexpr static auto POSITION_HISTORY = 300;
 #endif
+
+	/// \brief How long to keep retrying a PASV accept that ran out of socket memory
+	constexpr static auto DATA_ACCEPT_FAILURE_TIMEOUT = std::chrono::seconds (10);
+	/// \brief Delay between those retries
+	constexpr static auto DATA_ACCEPT_RETRY_DELAY = std::chrono::milliseconds (50);
 
 	/// \brief Session state
 	enum class State
@@ -137,6 +146,7 @@ private:
 		RETR,
 		STOR,
 		APPE,
+		STOU,
 	};
 
 	/// \brief Transfer directory mode
@@ -356,6 +366,33 @@ private:
 	/// \brief Resolved path of m_asyncFile
 	std::string m_asyncPath;
 
+	/// \brief Name STOU picked, announced in the 150 reply
+	std::string m_stouName;
+
+	/// \brief When accepting the PASV connection first ran out of socket memory
+	std::chrono::steady_clock::time_point m_dataAcceptFailureStart;
+	/// \brief Don't try accepting the PASV connection again before this
+	std::chrono::steady_clock::time_point m_dataAcceptRetryTime;
+
+#ifndef __NDS__
+	/// \brief CRC32 of a file, computed on a worker thread (XCRC/HASH)
+	struct HashJob;
+	/// \brief Checksum in progress; commands wait until it is answered
+	std::unique_ptr<HashJob> m_hashJob;
+
+	/// \brief Start checksumming a file
+	/// \param args_ Command arguments: file name (quoted if it has spaces) for
+	///              HASH; for XCRC optionally followed by start and end offsets
+	/// \param hash_ Whether this is HASH (else XCRC); they reply differently
+	void startHash (char const *args_, bool hash_);
+
+	/// \brief Send the reply of a finished checksum
+	void finishHash ();
+#endif
+
+	/// \brief Send the 150 reply that starts a transfer
+	void sendReady ();
+
 	/// \brief Hand m_asyncFile to the background list without waiting on it
 	void retireAsyncFile ();
 #endif
@@ -574,6 +611,14 @@ private:
 	/// \brief Store a unique file
 	/// \param args_ Command arguments
 	void STOU (char const *args_);
+
+	/// \brief File checksum (draft-bryan-ftp-hash; CRC32 only)
+	/// \param args_ Command arguments
+	void HASH (char const *args_);
+
+	/// \brief File CRC32, optionally of a byte range
+	/// \param args_ Command arguments
+	void XCRC (char const *args_);
 
 	/// \brief Set file structure
 	/// \param args_ Command arguments

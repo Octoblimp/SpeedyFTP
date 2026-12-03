@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.12)
 project(ftpd VERSION 3.2.2)
 
 # SpeedyFTP: ftpd with transfers that keep moving (see README.md)
-set(SPEEDYFTP_VERSION "1.0.3")
+set(SPEEDYFTP_VERSION "1.0.5")
 
 set(FTPD_PATCH "")
 
@@ -320,7 +320,7 @@ elseif(NINTENDO_3DS)
 
 	ctr_generate_smdh(${FTPD_TARGET}.smdh
 		NAME "SpeedyFTP"
-		DESCRIPTION "v${SPEEDYFTP_VERSION} (ftpd ${PROJECT_VERSION})"
+		DESCRIPTION "SpeedyFTP: fast, steady FTP server"
 		AUTHOR "Octoblimp; ftpd (c) Michael Theall, Dave Murphy, TuxSH"
 		ICON meta/icon.png
 	)

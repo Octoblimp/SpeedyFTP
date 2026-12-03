@@ -80,6 +80,12 @@ std::string const &hostname ();
 /// \brief Platform loop
 bool loop ();
 
+#if defined(__3DS__) && !defined(CLASSIC)
+/// \brief Whether START was pressed since the last call (the server asks
+/// before quitting mid-transfer)
+bool takeQuitRequest ();
+#endif
+
 /// \brief Platform render
 void render ();
 
@@ -139,6 +145,9 @@ public:
 
 	/// \brief Join thread
 	void join ();
+
+	/// \brief Whether the thread was created (it can fail when memory runs out)
+	bool started () const;
 
 	/// \brief Suspend current thread
 	/// \param timeout_ Minimum time to sleep

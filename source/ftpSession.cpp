@@ -40,14 +40,18 @@
 #endif
 
 #include <algorithm>
+#include <atomic>
 #include <cassert>
 #include <cerrno>
 #include <chrono>
 #include <cinttypes>
 #include <cstdarg>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <ctime>
 #include <mutex>
+#include <new>
 #include <numeric>
 #include <string>
 using namespace std::chrono_literals;
@@ -71,6 +75,109 @@ namespace
 {
 /// \brief Idle timeout
 constexpr auto IDLE_TIMEOUT = 60;
+
+/// \brief A modification time that clients can parse
+/// \param mtime_ Time from stat or the SD card's directory entry
+/// \returns mtime_, or the epoch when it is outside FAT's range (up to 2107).
+/// Corrupt directory entries (ftpd issue #201, No-Intro ROM folders) give
+/// years like 65196, which break LIST/MLSD parsing in FileZilla and WinSCP.
+std::time_t sanitizeMTime (std::time_t const mtime_)
+{
+	constexpr std::time_t FAT_LAST = 4354732799; // 2107-12-31 23:59:59 UTC
+	if (mtime_ < 0 || mtime_ > FAT_LAST)
+		return 0;
+	return mtime_;
+}
+}
+
+#ifndef __NDS__
+/// \brief CRC32 of (part of) a file, read on a worker thread so a big file
+/// doesn't stall every other client while it is checksummed
+struct FtpSession::HashJob
+{
+	~HashJob ()
+	{
+		stop = true;
+		thread.join ();
+	}
+
+	/// \brief Worker: checksum [start, end) of path (end 0: to end of file)
+	void run ()
+	{
+		auto const fp = std::fopen (path.c_str (), "rb");
+		if (!fp)
+		{
+			err = errno;
+			done = true;
+			return;
+		}
+
+		std::size_t bufSize = 256 * 1024;
+		auto buffer         = std::unique_ptr<char[]> (new (std::nothrow) char[bufSize]);
+		if (!buffer)
+		{
+			bufSize = 16 * 1024;
+			buffer  = std::unique_ptr<char[]> (new (std::nothrow) char[bufSize]);
+		}
+
+		if (!buffer || (start && fseeko (fp, start, SEEK_SET) != 0))
+			err = buffer ? errno : ENOMEM;
+
+		uLong sum      = crc32 (0, Z_NULL, 0);
+		std::uint64_t pos = start;
+		while (!err && !stop && (end == 0 || pos < end))
+		{
+			auto want = bufSize;
+			if (end != 0 && end - pos < want)
+				want = end - pos;
+
+			auto const rc = std::fread (buffer.get (), 1, want, fp);
+			if (rc == 0)
+			{
+				if (std::ferror (fp))
+					err = errno ? errno : EIO;
+				break;
+			}
+
+			sum = crc32 (sum, reinterpret_cast<Bytef const *> (buffer.get ()), rc);
+			pos += rc;
+		}
+
+		std::fclose (fp);
+		crc  = sum;
+		last = pos;
+		done = true;
+	}
+
+	/// \brief File to read
+	std::string path;
+	/// \brief Name to echo in the HASH reply
+	std::string name;
+	/// \brief First byte
+	std::uint64_t start = 0;
+	/// \brief Byte after the last (0: end of file)
+	std::uint64_t end = 0;
+	/// \brief HASH (else XCRC)
+	bool hash = false;
+
+	/// \brief Set by the worker when finished
+	std::atomic_bool done = false;
+	/// \brief Asks the worker to give up (session closing)
+	std::atomic_bool stop = false;
+	/// \brief Result
+	std::uint32_t crc = 0;
+	/// \brief Byte after the last one read
+	std::uint64_t last = 0;
+	/// \brief errno on failure
+	int err = 0;
+
+	/// \brief Worker thread
+	platform::Thread thread;
+};
+#endif
+
+namespace
+{
 
 /// \brief Check if string view is a C string
 /// \param str_ String to check
@@ -589,6 +696,12 @@ FtpSession::FtpSession (FtpConfig &config_, UniqueSocket commandSocket_)
 	sendResponse ("220 Hello!\r\n");
 }
 
+bool FtpSession::transferring () const
+{
+	// read from the UI thread: a stale answer only changes whether quitting asks first
+	return m_state == State::DATA_CONNECT || m_state == State::DATA_TRANSFER;
+}
+
 bool FtpSession::dead ()
 {
 #ifndef __NDS__
@@ -757,8 +870,11 @@ bool FtpSession::poll (std::vector<UniqueFtpSession> const &sessions_)
 		auto const rc = Socket::poll (pollInfo.data (), pollInfo.size (), 0ms);
 		if (rc < 0)
 		{
+			// these sockets are only being closed; a poll error on one of them
+			// must not take the server (and every other client) down with it
 			error ("poll: %s\n", std::strerror (errno));
-			return false;
+			for (auto &session : sessions_)
+				session->m_pendingCloseSocket.clear ();
 		}
 		else
 		{
@@ -791,10 +907,19 @@ bool FtpSession::poll (std::vector<UniqueFtpSession> const &sessions_)
 	bool asyncWait = false;
 	for (auto &session : sessions_)
 	{
+#ifndef __NDS__
+		// a checksum is running: leave further commands unread until it is
+		// answered, and poll briefly so the answer goes out soon
+		auto const hashing = static_cast<bool> (session->m_hashJob);
+		if (hashing)
+			asyncWait = true;
+#else
+		constexpr bool hashing = false;
+#endif
 		if (session->m_commandSocket)
 		{
 			pollInfo.emplace_back (*session->m_commandSocket,
-			    session->m_quitState == QuitState::NONE ? POLLIN | POLLPRI : 0,
+			    session->m_quitState == QuitState::NONE && !hashing ? POLLIN | POLLPRI : 0,
 			    0);
 			if (session->m_responseBuffer.usedSize () != 0)
 				pollInfo.back ().events |= POLLOUT;
@@ -810,8 +935,12 @@ bool FtpSession::poll (std::vector<UniqueFtpSession> const &sessions_)
 			if (session->m_pasv)
 			{
 				assert (!session->m_port);
-				// we are waiting for a PASV connection
-				pollInfo.emplace_back (*session->m_pasvSocket, POLLIN, 0);
+				// we are waiting for a PASV connection; after an accept that
+				// ran out of socket memory, wait out the retry delay first
+				if (std::chrono::steady_clock::now () < session->m_dataAcceptRetryTime)
+					asyncWait = true;
+				else
+					pollInfo.emplace_back (*session->m_pasvSocket, POLLIN, 0);
 			}
 			else
 			{
@@ -860,7 +989,17 @@ bool FtpSession::poll (std::vector<UniqueFtpSession> const &sessions_)
 		auto const rc = Socket::poll (pollInfo.data (), pollInfo.size (), timeout);
 		if (rc < 0)
 		{
-			error ("poll: %s\n", std::strerror (errno));
+			auto const err = errno;
+			error ("poll: %s\n", std::strerror (err));
+			// a brief shortage is not network loss: retry on the next loop
+			// instead of dropping every session and the listener
+			if (err == EINTR || err == EAGAIN || err == ENOMEM || err == ENOBUFS)
+			{
+#ifndef __NDS__
+				platform::Thread::sleep (16ms);
+#endif
+				return true;
+			}
 			return false;
 		}
 	}
@@ -869,6 +1008,21 @@ bool FtpSession::poll (std::vector<UniqueFtpSession> const &sessions_)
 
 	for (auto &session : sessions_)
 	{
+#ifndef __NDS__
+		if (session->m_hashJob)
+		{
+			// still counts as activity: no idle timeout mid-checksum
+			session->m_timestamp = now;
+			if (session->m_hashJob->done)
+			{
+				session->finishHash ();
+				// run any commands that arrived meanwhile
+				if (session->m_commandSocket)
+					session->readCommand (0);
+			}
+		}
+#endif
+
 		bool handled = false;
 		for (auto const &i : pollInfo)
 		{
@@ -923,7 +1077,7 @@ bool FtpSession::poll (std::vector<UniqueFtpSession> const &sessions_)
 						auto const &sockName = session->m_dataSocket->peerName ();
 						info ("Connected to [%s]:%u\n", sockName.name (), sockName.port ());
 
-						session->sendResponse ("150 Ready\r\n");
+						session->sendReady ();
 						session->setState (State::DATA_TRANSFER, true, false);
 					}
 					break;
@@ -1003,6 +1157,15 @@ bool FtpSession::poll (std::vector<UniqueFtpSession> const &sessions_)
 bool FtpSession::authorized () const
 {
 	return m_authorizedUser && m_authorizedPass;
+}
+
+void FtpSession::sendReady ()
+{
+	// RFC 1123 4.1.2.9: STOU names the file it picked in the 150 reply
+	if (!m_stouName.empty ())
+		sendResponse ("150 FILE: %s\r\n", m_stouName.c_str ());
+	else
+		sendResponse ("150 Ready\r\n");
 }
 
 void FtpSession::setState (State const state_, bool const closePasv_, bool const closeData_)
@@ -1122,10 +1285,32 @@ bool FtpSession::dataAccept ()
 	LOCKED (m_dataSocket = std::move (peer));
 	if (!m_dataSocket)
 	{
+		// the 3DS runs short of socket memory with several transfers going;
+		// the client's connection waits in the backlog, so try again shortly
+		auto const err = errno;
+		auto const now = std::chrono::steady_clock::now ();
+		if (err == ENOMEM || err == ENOBUFS || err == EAGAIN || err == EMFILE || err == ENFILE)
+		{
+			if (m_dataAcceptFailureStart == std::chrono::steady_clock::time_point{})
+				m_dataAcceptFailureStart = now;
+
+			if (now - m_dataAcceptFailureStart < DATA_ACCEPT_FAILURE_TIMEOUT)
+			{
+				m_pasv                = true;
+				m_dataAcceptRetryTime = now + DATA_ACCEPT_RETRY_DELAY;
+				return false;
+			}
+		}
+
+		m_dataAcceptFailureStart = {};
+		m_dataAcceptRetryTime    = {};
 		sendResponse ("425 Failed to establish connection\r\n");
 		setState (State::COMMAND, true, true);
 		return false;
 	}
+
+	m_dataAcceptFailureStart = {};
+	m_dataAcceptRetryTime    = {};
 
 #ifndef __3DS__
 	m_dataSocket->setLargeBuffers (SOCK_BUFFERSIZE);
@@ -1139,7 +1324,7 @@ bool FtpSession::dataAccept ()
 	}
 
 	// we are ready to transfer data
-	sendResponse ("150 Ready\r\n");
+	sendReady ();
 	setState (State::DATA_TRANSFER, true, false);
 	return true;
 }
@@ -1169,7 +1354,7 @@ bool FtpSession::dataConnect ()
 	}
 
 	// we are ready to transfer data
-	sendResponse ("150 Ready\r\n");
+	sendReady ();
 	setState (State::DATA_TRANSFER, true, false);
 	return true;
 }
@@ -1285,7 +1470,8 @@ int FtpSession::fillDirent (stat_t const &st_, std::string_view const path_, cha
 		// mtime fact
 		if (m_mlstModify)
 		{
-			auto const tm = std::gmtime (&st_.st_mtime);
+			auto const mtime = sanitizeMTime (st_.st_mtime);
+			auto const tm    = std::gmtime (&mtime);
 			if (!tm)
 				return errno;
 
@@ -1471,7 +1657,8 @@ int FtpSession::fillDirent (stat_t const &st_, std::string_view const path_, cha
 		pos += rc;
 
 		// timestamp
-		auto const tm = std::gmtime (&st_.st_mtime);
+		auto const mtime = sanitizeMTime (st_.st_mtime);
+		auto const tm    = std::gmtime (&mtime);
 		if (!tm)
 			return errno;
 
@@ -1514,6 +1701,10 @@ int FtpSession::fillDirent (std::string const &path_, char const *type_)
 void FtpSession::xferFile (char const *const args_, XferFileMode const mode_)
 {
 	auto const restartPosition = m_restartPosition.value_or (0);
+
+	// only STOU announces a file name
+	if (mode_ != XferFileMode::STOU)
+		m_stouName.clear ();
 
 	m_zFlushed = false;
 	m_eof      = false;
@@ -1577,6 +1768,7 @@ void FtpSession::xferFile (char const *const args_, XferFileMode const mode_)
 		if (tzStat (path.c_str (), &st) != 0)
 		{
 			sendResponse ("450 %s\r\n", std::strerror (errno));
+			setState (State::COMMAND, true, true);
 			return;
 		}
 
@@ -1584,6 +1776,7 @@ void FtpSession::xferFile (char const *const args_, XferFileMode const mode_)
 		if (!m_file.open (path.c_str (), "rb"))
 		{
 			sendResponse ("450 %s\r\n", std::strerror (errno));
+			setState (State::COMMAND, true, true);
 			return;
 		}
 
@@ -1596,6 +1789,7 @@ void FtpSession::xferFile (char const *const args_, XferFileMode const mode_)
 			if (m_file.seek (restartPosition, SEEK_SET) != 0)
 			{
 				sendResponse ("450 %s\r\n", std::strerror (errno));
+				setState (State::COMMAND, true, true);
 				return;
 			}
 		}
@@ -1616,6 +1810,7 @@ void FtpSession::xferFile (char const *const args_, XferFileMode const mode_)
 		if (!m_file.open (path.c_str (), mode))
 		{
 			sendResponse ("450 %s\r\n", std::strerror (errno));
+			setState (State::COMMAND, true, true);
 			return;
 		}
 
@@ -1629,6 +1824,7 @@ void FtpSession::xferFile (char const *const args_, XferFileMode const mode_)
 			if (m_file.seek (restartPosition, SEEK_SET) != 0)
 			{
 				sendResponse ("450 %s\r\n", std::strerror (errno));
+				setState (State::COMMAND, true, true);
 				return;
 			}
 		}
@@ -1659,8 +1855,11 @@ void FtpSession::xferFile (char const *const args_, XferFileMode const mode_)
 	// binary transfers (nearly all of them) move the disk I/O off this thread
 	if (!m_devZero && !m_deflate && !m_ascii)
 	{
-		m_asyncFile = AsyncFile::create (std::move (m_file), mode_ != XferFileMode::RETR);
-		m_asyncPath = path;
+		m_asyncFile = AsyncFile::create (m_file, mode_ != XferFileMode::RETR);
+		if (m_asyncFile)
+			m_asyncPath = path;
+		else
+			info ("Low on memory: %s uses direct file I/O\n", path.c_str ());
 	}
 #endif
 
@@ -2010,6 +2209,12 @@ void FtpSession::readCommand (int const events_)
 	// loop through commands
 	while (true)
 	{
+#ifndef __NDS__
+		// one checksum at a time: the rest wait for its answer
+		if (m_hashJob)
+			return;
+#endif
+
 		// must have at least enough data for the delimiter
 		auto const size = m_commandBuffer.usedSize ();
 		if (size < 1)
@@ -2904,6 +3109,9 @@ void FtpSession::FEAT (char const *args_)
 
 	setState (State::COMMAND, false, false);
 	sendResponse ("211-\r\n"
+#ifndef __NDS__
+	              " HASH CRC32*\r\n"
+#endif
 	              " MDTM\r\n"
 	              " MLST Type%s;Size%s;Modify%s;Perm%s;UNIX.mode%s;\r\n"
 	              " MODE Z\r\n"
@@ -2912,6 +3120,9 @@ void FtpSession::FEAT (char const *args_)
 	              " SIZE\r\n"
 	              " TVFS\r\n"
 	              " UTF8\r\n"
+#ifndef __NDS__
+	              " XCRC\r\n"
+#endif
 	              "\r\n"
 	              "211 End\r\n",
 	    m_mlstType ? "*" : "",
@@ -2928,9 +3139,10 @@ void FtpSession::HELP (char const *args_)
 	setState (State::COMMAND, false, false);
 	sendResponse ("214-\r\n"
 	              "The following commands are recognized\r\n"
-	              " ABOR ALLO APPE CDUP CWD DELE FEAT HELP LIST MDTM MKD MLSD MLST MODE\r\n"
-	              " NLST NOOP OPTS PASS PASV PORT PWD QUIT REST RETR RMD RNFR RNTO SITE\r\n"
-	              " SIZE STAT STOR STOU STRU SYST TYPE USER XCUP XCWD XMKD XPWD XRMD\r\n"
+	              " ABOR ALLO APPE CDUP CWD DELE FEAT HASH HELP LIST MDTM MKD MLSD MLST\r\n"
+	              " MODE NLST NOOP OPTS PASS PASV PORT PWD QUIT REST RETR RMD RNFR RNTO\r\n"
+	              " SITE SIZE STAT STOR STOU STRU SYST TYPE USER XCRC XCUP XCWD XMKD XPWD\r\n"
+	              " XRMD\r\n"
 	              "214 End\r\n");
 }
 
@@ -2989,7 +3201,8 @@ void FtpSession::MDTM (char const *args_)
 #endif
 
 	// MDTM timestamps are reported in UTC
-	auto const tm = std::gmtime (&st.st_mtime);
+	auto const mtime = sanitizeMTime (st.st_mtime);
+	auto const tm    = std::gmtime (&mtime);
 	if (!tm)
 	{
 		sendResponse ("550 Cannot convert modification time\r\n");
@@ -3142,6 +3355,20 @@ void FtpSession::NOOP (char const *args_)
 void FtpSession::OPTS (char const *args_)
 {
 	setState (State::COMMAND, false, false);
+
+	// HASH algorithm: CRC32 is the only one
+	if (::strncasecmp (args_, "HASH", 4) == 0 && (args_[4] == '\0' || args_[4] == ' '))
+	{
+		auto algo = args_ + 4;
+		while (*algo == ' ')
+			++algo;
+
+		if (*algo == '\0' || compare (algo, "CRC32") == 0)
+			sendResponse ("200 CRC32\r\n");
+		else
+			sendResponse ("501 Unsupported algorithm (CRC32 only)\r\n");
+		return;
+	}
 
 	// check UTF8 options
 	if (compare (args_, "UTF8") == 0 || compare (args_, "UTF8 ON") == 0 ||
@@ -3920,11 +4147,206 @@ void FtpSession::STOR (char const *args_)
 
 void FtpSession::STOU (char const *args_)
 {
-	(void)args_;
+	if (!authorized ())
+	{
+		setState (State::COMMAND, false, false);
+		sendResponse ("530 Not logged in\r\n");
+		return;
+	}
 
-	setState (State::COMMAND, false, false);
-	sendResponse ("502 Command not implemented\r\n");
+	// store under a name nothing in the directory has yet: the argument
+	// (only its last path component) if given, else "file", plus ".1", ".2", ...
+	// when that is taken. The 150 reply says which name was picked.
+	std::string base = args_ ? args_ : "";
+	if (auto const slash = base.find_last_of ('/'); slash != std::string::npos)
+		base.erase (0, slash + 1);
+	if (base.empty () || base == "." || base == "..")
+		base = "file";
+
+	std::string name = base;
+	for (unsigned i = 1;; ++i)
+	{
+		auto const path = buildResolvedPath (m_cwd, name);
+		if (path.empty ())
+		{
+			setState (State::COMMAND, false, false);
+			sendResponse ("553 %s\r\n", std::strerror (errno));
+			return;
+		}
+
+		stat_t st;
+		if (tzStat (path.c_str (), &st) != 0 && errno == ENOENT)
+			break;
+
+		if (i > 9999)
+		{
+			setState (State::COMMAND, false, false);
+			sendResponse ("450 No unique file name available\r\n");
+			return;
+		}
+
+		name = base + "." + std::to_string (i);
+	}
+
+	// STOU always writes a new file from the start
+	m_restartPosition.reset ();
+	m_stouName = name;
+	xferFile (name.c_str (), XferFileMode::STOU);
 }
+
+void FtpSession::HASH (char const *args_)
+{
+	setState (State::COMMAND, false, false);
+#ifdef __NDS__
+	(void)args_;
+	sendResponse ("502 Command not implemented\r\n");
+#else
+	startHash (args_, true);
+#endif
+}
+
+void FtpSession::XCRC (char const *args_)
+{
+	setState (State::COMMAND, false, false);
+#ifdef __NDS__
+	(void)args_;
+	sendResponse ("502 Command not implemented\r\n");
+#else
+	startHash (args_, false);
+#endif
+}
+
+#ifndef __NDS__
+void FtpSession::startHash (char const *args_, bool const hash_)
+{
+	if (!authorized ())
+	{
+		sendResponse ("530 Not logged in\r\n");
+		return;
+	}
+
+	// file name, quoted when it has spaces; XCRC may follow it with offsets
+	std::string name;
+	std::string offsets;
+	char const *rest = args_;
+	if (*rest == '"')
+	{
+		auto const close = std::strchr (rest + 1, '"');
+		if (!close)
+		{
+			sendResponse ("501 Unterminated file name\r\n");
+			return;
+		}
+		name.assign (rest + 1, static_cast<std::size_t> (close - (rest + 1)));
+		rest = close + 1;
+	}
+	else if (hash_)
+	{
+		name = rest;
+		rest = "";
+	}
+	else
+	{
+		// unquoted XCRC: trailing numbers are offsets, the rest is the name
+		std::string args = rest;
+		std::vector<std::string> numbers;
+		while (numbers.size () < 2)
+		{
+			auto const space = args.find_last_of (' ');
+			if (space == std::string::npos)
+				break;
+			auto const token = args.substr (space + 1);
+			if (token.empty () || token.find_first_not_of ("0123456789") != std::string::npos)
+				break;
+			numbers.insert (numbers.begin (), token);
+			args.erase (space);
+		}
+		name = args;
+		for (auto const &n : numbers)
+			offsets += " " + n;
+		rest = offsets.c_str ();
+	}
+
+	std::uint64_t start = 0;
+	std::uint64_t end   = 0;
+	if (!hash_)
+	{
+		char *parse = const_cast<char *> (rest);
+		while (*parse == ' ')
+			++parse;
+		if (*parse)
+		{
+			start = std::strtoull (parse, &parse, 10);
+			while (*parse == ' ')
+				++parse;
+			if (*parse)
+				end = std::strtoull (parse, &parse, 10);
+		}
+	}
+
+	if (name.empty ())
+	{
+		sendResponse ("501 No file name\r\n");
+		return;
+	}
+
+	auto const path = buildResolvedPath (m_cwd, name);
+	stat_t st;
+	if (path.empty () || tzStat (path.c_str (), &st) != 0)
+	{
+		sendResponse ("550 %s\r\n", std::strerror (errno));
+		return;
+	}
+
+	if (!S_ISREG (st.st_mode))
+	{
+		sendResponse ("550 Not a file\r\n");
+		return;
+	}
+
+	auto const size = static_cast<std::uint64_t> (st.st_size);
+	if (end == 0 || end > size)
+		end = size;
+	if (start > end)
+	{
+		sendResponse ("501 Invalid range\r\n");
+		return;
+	}
+
+	auto job   = std::make_unique<HashJob> ();
+	job->path  = path;
+	job->name  = name;
+	job->start = start;
+	job->end   = end;
+	job->hash  = hash_;
+
+	// commands wait (and the poll loop answers) until the checksum is done
+	auto const p = job.get ();
+	job->thread  = platform::Thread ([p] () { p->run (); });
+	if (!job->thread.started ())
+		job->run (); // no thread to be had: checksum right here
+
+	m_hashJob = std::move (job);
+}
+
+void FtpSession::finishHash ()
+{
+	auto const job = std::move (m_hashJob);
+	job->thread.join ();
+	m_timestamp = std::time (nullptr);
+
+	if (job->err)
+		sendResponse ("550 %s\r\n", std::strerror (job->err));
+	else if (job->hash)
+		sendResponse ("213 CRC32 %" PRIu64 "-%" PRIu64 " %08" PRIx32 " %s\r\n",
+		    job->start,
+		    job->last,
+		    job->crc,
+		    encodePath (job->name).c_str ());
+	else
+		sendResponse ("250 %08" PRIX32 "\r\n", job->crc);
+}
+#endif
 
 void FtpSession::STRU (char const *args_)
 {
@@ -4016,7 +4438,8 @@ std::vector<std::pair<std::string_view, void (FtpSession::*) (char const *)>> co
 	{"CWD",  &FtpSession::CWD},
 	{"DELE", &FtpSession::DELE}, 
 	{"FEAT", &FtpSession::FEAT}, 
-	{"HELP", &FtpSession::HELP}, 
+	{"HASH", &FtpSession::HASH},
+	{"HELP", &FtpSession::HELP},
 	{"LIST", &FtpSession::LIST}, 
 	{"MDTM", &FtpSession::MDTM}, 
 	{"MKD",  &FtpSession::MKD},
@@ -4045,6 +4468,7 @@ std::vector<std::pair<std::string_view, void (FtpSession::*) (char const *)>> co
 	{"SYST", &FtpSession::SYST}, 
 	{"TYPE", &FtpSession::TYPE}, 
 	{"USER", &FtpSession::USER}, 
+	{"XCRC", &FtpSession::XCRC},
 	{"XCUP", &FtpSession::CDUP},
 	{"XCWD", &FtpSession::CWD},
 	{"XMKD", &FtpSession::MKD},

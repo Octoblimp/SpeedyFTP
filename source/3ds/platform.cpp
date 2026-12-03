@@ -683,6 +683,21 @@ std::string const &platform::hostname ()
 	return hostname;
 }
 
+#ifndef CLASSIC
+namespace
+{
+/// \brief START was pressed and the server has not acted on it yet
+bool s_quitRequested = false;
+}
+
+bool platform::takeQuitRequest ()
+{
+	auto const requested = s_quitRequested;
+	s_quitRequested      = false;
+	return requested;
+}
+#endif
+
 bool platform::loop ()
 {
 	if (!aptMainLoop ())
@@ -698,7 +713,14 @@ bool platform::loop ()
 
 	// check if the user wants to exit
 	if (kDown & KEY_START)
+	{
+#ifdef CLASSIC
 		return false;
+#else
+		// the server quits, or first asks when a transfer would be cut short
+		s_quitRequested = true;
+#endif
+	}
 
 	// check if the user wants to toggle the backlight
 	// avoid toggling during the Rosalina menu default combo
@@ -868,7 +890,7 @@ public:
 		thread = threadCreate (&privateData_t::threadFunc, this, STACK_SIZE, priority, core, false);
 		if (!thread && core != 0)
 			thread = threadCreate (&privateData_t::threadFunc, this, STACK_SIZE, priority, 0, false);
-		assert (thread);
+		// no thread (out of memory or thread slots): callers check started ()
 	}
 
 	/// \brief Underlying thread entry point
@@ -911,7 +933,13 @@ platform::Thread &platform::Thread::operator= (Thread &&that_)
 
 void platform::Thread::join ()
 {
-	threadJoin (m_d->thread, UINT64_MAX);
+	if (m_d->thread)
+		threadJoin (m_d->thread, UINT64_MAX);
+}
+
+bool platform::Thread::started () const
+{
+	return m_d->thread != nullptr;
 }
 
 void platform::Thread::sleep (std::chrono::milliseconds const timeout_)

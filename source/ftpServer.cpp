@@ -62,6 +62,7 @@ using statvfs_t = struct statvfs;
 #include <array>
 #include <atomic>
 #include <cctype>
+#include <cerrno>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
@@ -90,6 +91,12 @@ namespace
 {
 /// \brief Application start time
 auto const s_startTime = std::time (nullptr);
+
+#ifdef __3DS__
+/// \brief Most clients served at once. Measured on hardware: with a fifth
+/// data connection open, accept () fails with "Not enough space".
+constexpr std::size_t MAX_SESSIONS = 4;
+#endif
 
 #ifdef __3DS__
 /// \brief Timezone offset in seconds (only used on 3DS)
@@ -370,6 +377,10 @@ void FtpServer::draw ()
 	// bottom screen
 	ImGui::SetNextWindowSize (ImVec2 (width * 0.8f, height * 0.5f));
 	ImGui::SetNextWindowPos (ImVec2 (width * 0.1f, height * 0.5f), ImGuiCond_FirstUseEver);
+
+	if (platform::takeQuitRequest ())
+		requestQuit ();
+
 	ImGui::Begin ("Sessions",
 	    nullptr,
 	    ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize |
@@ -449,6 +460,9 @@ void FtpServer::handleNetworkFound ()
 	if (!platform::networkAddress (addr))
 		return;
 
+	// fresh listening socket: forget any earlier run of accept() failures
+	m_acceptFailureStart = {};
+
 	std::uint16_t port;
 
 	{
@@ -459,6 +473,8 @@ void FtpServer::handleNetworkFound ()
 	}
 
 	addr.setPort (port);
+
+	m_listenRetryTime = std::chrono::steady_clock::now () + LISTEN_RETRY_DELAY;
 
 	auto socket = Socket::create (Socket::eStream);
 	if (!socket)
@@ -472,6 +488,8 @@ void FtpServer::handleNetworkFound ()
 
 	if (!socket->listen (10))
 		return;
+
+	m_listenRetryTime = {};
 
 	auto const &sockName = socket->sockName ();
 	auto const name      = sockName.name ();
@@ -587,7 +605,7 @@ void FtpServer::showMenu ()
 			ImGui::Separator ();
 
 			if (ImGui::MenuItem ("Quit"))
-				m_quit = true;
+				requestQuit ();
 
 			ImGui::EndMenu ();
 		}
@@ -638,9 +656,83 @@ void FtpServer::showMenu ()
 	if (m_showAbout)
 	{
 		if (!prevShowAbout)
-			ImGui::OpenPopup ("About");
+			ImGui::OpenPopup ("About SpeedyFTP");
 
 		showAbout ();
+	}
+
+	if (m_showQuit)
+	{
+		if (!ImGui::IsPopupOpen ("Quit?"))
+			ImGui::OpenPopup ("Quit?");
+
+		showQuit ();
+	}
+}
+
+void FtpServer::requestQuit ()
+{
+	// a second request (START again) while asking confirms
+	if (m_showQuit)
+	{
+		m_quit = true;
+		return;
+	}
+
+	bool busy = false;
+	{
+		auto const lock = std::scoped_lock (m_lock);
+		for (auto const &session : m_sessions)
+			busy = busy || session->transferring ();
+	}
+
+	// nothing would be cut short: quit straight away
+	if (!busy)
+		m_quit = true;
+	else
+		m_showQuit = true;
+}
+
+void FtpServer::showQuit ()
+{
+	auto const &io    = ImGui::GetIO ();
+	auto const width  = io.DisplaySize.x;
+	auto const height = io.DisplaySize.y;
+
+#ifdef __3DS__
+	ImGui::SetNextWindowSize (ImVec2 (width * 0.8f, 0.0f));
+	ImGui::SetNextWindowPos (ImVec2 (width * 0.1f, height * 0.6f));
+#else
+	ImGui::SetNextWindowSize (ImVec2 (width * 0.5f, 0.0f));
+	ImGui::SetNextWindowPos (ImVec2 (width * 0.25f, height * 0.4f));
+#endif
+	if (ImGui::BeginPopupModal ("Quit?",
+	        nullptr,
+	        ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize))
+	{
+		ImGui::TextWrapped ("A transfer is in progress. Quitting stops it; an upload keeps "
+		                    "what was received, so it can be resumed later.");
+#ifdef __3DS__
+		ImGui::TextUnformatted ("START: quit anyway");
+#endif
+		ImGui::Separator ();
+
+		if (ImGui::Button ("Quit", ImVec2 (100, 0)))
+		{
+			m_quit = true;
+			ImGui::CloseCurrentPopup ();
+		}
+
+		ImGui::SameLine ();
+		if (ImGui::Button ("Cancel", ImVec2 (100, 0)))
+		{
+			m_showQuit = false;
+			ImGui::CloseCurrentPopup ();
+		}
+		// A on the 3DS presses the focused button: make that the safe one
+		ImGui::SetItemDefaultFocus ();
+
+		ImGui::EndPopup ();
 	}
 }
 
@@ -822,12 +914,13 @@ void FtpServer::showAbout ()
 	ImGui::SetNextWindowSize (ImVec2 (width * 0.8f, height * 0.8f));
 	ImGui::SetNextWindowPos (ImVec2 (width * 0.1f, height * 0.1f));
 #endif
-	if (ImGui::BeginPopupModal ("About",
+	if (ImGui::BeginPopupModal ("About SpeedyFTP",
 	        nullptr,
 	        ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize))
 	{
 		ImGui::TextUnformatted (STATUS_STRING);
-		ImGui::TextWrapped ("Copyright © 2024 Michael Theall, Dave Murphy, TuxSH");
+		ImGui::TextWrapped ("SpeedyFTP by Octoblimp");
+		ImGui::TextWrapped ("Based on ftpd, Copyright © 2024 Michael Theall, Dave Murphy, TuxSH");
 		ImGui::Separator ();
 		ImGui::Text ("Platform: %s", io.BackendPlatformName);
 		ImGui::Text ("Renderer: %s", io.BackendRendererName);
@@ -960,7 +1053,9 @@ void FtpServer::loop ()
 #endif
 #endif
 
-		if (platform::networkVisible ())
+		// a failed bind/listen (port still held by the old socket) is retried
+		// once a second, not every loop
+		if (platform::networkVisible () && std::chrono::steady_clock::now () >= m_listenRetryTime)
 			handleNetworkFound ();
 	}
 
@@ -1015,8 +1110,19 @@ void FtpServer::loop ()
 	}
 #endif
 
-	// poll listen socket
-	if (m_socket)
+#ifdef __3DS__
+	// every session holds sockets and buffers in the console's network service,
+	// and past a handful at once it runs out. At the limit, leave new clients
+	// waiting in the listen queue until a session ends. Accepting them just to
+	// send 421 made things worse: each refused socket keeps its buffers for a
+	// while after closing, and clients retrying in a loop starved transfers.
+	auto const full = m_sessions.size () >= MAX_SESSIONS;
+#else
+	constexpr bool full = false;
+#endif
+
+	// poll listen socket (skipped briefly after a transient accept() failure)
+	if (m_socket && !full && std::chrono::steady_clock::now () >= m_acceptRetryTime)
 	{
 		Socket::PollInfo info{*m_socket, POLLIN, 0};
 		auto const rc = Socket::poll (&info, 1, 0ms);
@@ -1031,11 +1137,42 @@ void FtpServer::loop ()
 			auto socket = m_socket->accept ();
 			if (socket)
 			{
+				m_acceptFailureStart = {};
+
 				auto session = FtpSession::create (*m_config, std::move (socket));
 				LOCKED (m_sessions.emplace_back (std::move (session)));
 			}
+			else if (errno == ECONNABORTED || errno == EINTR)
+			{
+				// peer dropped the connection before accept, or interrupted call: not a
+				// failure, just try again on the next loop
+				m_acceptFailureStart = {};
+			}
+			else if (errno == EMFILE || errno == ENFILE || errno == ENOBUFS || errno == ENOMEM ||
+			         errno == EAGAIN)
+			{
+				// out of sockets/buffers (the 3DS reports ENOMEM, "Not enough space");
+				// clears once closed sockets are freed, so keep serving and retry rather
+				// than tearing every transfer down, but give up if it never clears
+				auto const now = std::chrono::steady_clock::now ();
+				if (m_acceptFailureStart == std::chrono::steady_clock::time_point{})
+					m_acceptFailureStart = now;
+
+				if (now - m_acceptFailureStart >= ACCEPT_FAILURE_TIMEOUT)
+				{
+					m_acceptFailureStart = {};
+					handleNetworkLost ();
+					return;
+				}
+
+				// defer the next accept() so this loop keeps polling existing sessions
+				// instead of spinning on the still-queued connection
+				m_acceptRetryTime = now + ACCEPT_RETRY_DELAY;
+			}
 			else
 			{
+				// EBADF, ENOTSOCK, ENETDOWN, ...: the listening socket is really gone
+				m_acceptFailureStart = {};
 				handleNetworkLost ();
 				return;
 			}

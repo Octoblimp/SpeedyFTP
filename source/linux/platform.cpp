@@ -318,7 +318,13 @@ platform::Thread &platform::Thread::operator= (Thread &&that_)
 
 void platform::Thread::join ()
 {
-	m_d->thread.join ();
+	if (m_d->thread.joinable ())
+		m_d->thread.join ();
+}
+
+bool platform::Thread::started () const
+{
+	return m_d->thread.joinable ();
 }
 
 void platform::Thread::sleep (std::chrono::milliseconds const timeout_)
