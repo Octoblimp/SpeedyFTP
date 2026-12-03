@@ -24,7 +24,7 @@
 
 #include <imgui.h>
 
-#if !defined(__NDS__) && !defined(__3DS__)
+#if !defined(__3DS__)
 #include <GLFW/glfw3.h>
 #endif
 
@@ -57,7 +57,6 @@ char const *const g_citro3dVersion = "citro3d";
 char const *const g_citro3dCopyright = "Copyright (C) 2014-2020 fincs";
 #endif
 
-#if !defined(__NDS__)
 char const *const g_zlibLicense =
     "This software is provided 'as-is', without any express or implied warranty.  In no event will "
     "the authors be held liable for any damages arising from the use of this software.\n"
@@ -72,9 +71,8 @@ char const *const g_zlibLicense =
     "2. Altered source versions must be plainly marked as such, and must not be misrepresented as "
     "being the original software.\n"
     "3. This notice may not be removed or altered from any source distribution.";
-#endif
 
-#if !defined(__NDS__) && !defined(__3DS__)
+#if !defined(__3DS__)
 #define STR(x) #x
 #define XSTR(x) STR (x)
 #define GLFW_VERSION_STRING                                                                        \

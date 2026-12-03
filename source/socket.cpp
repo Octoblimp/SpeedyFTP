@@ -43,13 +43,8 @@ Socket::~Socket ()
 	if (m_connected)
 		info ("Closing connection to [%s]:%u\n", m_peerName.name (), m_peerName.port ());
 
-#ifdef __NDS__
-	if (::closesocket (m_fd) != 0)
-		error ("closesocket: %s\n", std::strerror (errno));
-#else
 	if (::close (m_fd) != 0)
 		error ("close: %s\n", std::strerror (errno));
-#endif
 }
 
 Socket::Socket (int const fd_) : m_fd (fd_), m_listening (false), m_connected (false)
@@ -86,17 +81,12 @@ UniqueSocket Socket::accept ()
 
 int Socket::atMark ()
 {
-#ifdef __NDS__
-	errno = ENOSYS;
-	return -1;
-#else
 	auto const rc = ::sockatmark (m_fd);
 
 	if (rc < 0)
 		error ("sockatmark: %s\n", std::strerror (errno));
 
 	return rc;
-#endif
 }
 
 bool Socket::bind (SockAddr const &addr_)
@@ -166,12 +156,6 @@ bool Socket::shutdown (int const how_)
 
 bool Socket::setLinger (bool const enable_, std::chrono::seconds const time_)
 {
-#ifdef __NDS__
-	(void)enable_;
-	(void)time_;
-	errno = ENOSYS;
-	return -1;
-#else
 	linger linger;
 	linger.l_onoff  = enable_;
 	linger.l_linger = time_.count ();
@@ -187,21 +171,10 @@ bool Socket::setLinger (bool const enable_, std::chrono::seconds const time_)
 	}
 
 	return true;
-#endif
 }
 
 bool Socket::setNonBlocking (bool const nonBlocking_)
 {
-#ifdef __NDS__
-	unsigned long enable = nonBlocking_;
-
-	auto const rc = ::ioctl (m_fd, FIONBIO, &enable);
-	if (rc != 0)
-	{
-		error ("fcntl(FIONBIO, %d): %s\n", nonBlocking_, std::strerror (errno));
-		return false;
-	}
-#else
 	auto flags = ::fcntl (m_fd, F_GETFL, 0);
 	if (flags == -1)
 	{
@@ -219,7 +192,6 @@ bool Socket::setNonBlocking (bool const nonBlocking_)
 		error ("fcntl(F_SETFL, %d): %s\n", flags, std::strerror (errno));
 		return false;
 	}
-#endif
 
 	return true;
 }
@@ -279,7 +251,6 @@ void Socket::setLargeBuffers (std::size_t const max_)
 	}
 }
 
-#ifndef __NDS__
 bool Socket::joinMulticastGroup (SockAddr const &addr_, SockAddr const &iface_)
 {
 	ip_mreq group;
@@ -309,7 +280,6 @@ bool Socket::dropMulticastGroup (SockAddr const &addr_, SockAddr const &iface_)
 
 	return true;
 }
-#endif
 
 std::make_signed_t<std::size_t>
     Socket::read (void *const buffer_, std::size_t const size_, bool const oob_)
@@ -436,60 +406,3 @@ int Socket::poll (PollInfo *const info_,
 	return rc;
 }
 
-#ifdef __NDS__
-extern "C" int poll (pollfd *const fds_, nfds_t const nfds_, int const timeout_)
-{
-	fd_set readFds;
-	fd_set writeFds;
-	fd_set exceptFds;
-
-	FD_ZERO (&readFds);
-	FD_ZERO (&writeFds);
-	FD_ZERO (&exceptFds);
-
-	for (nfds_t i = 0; i < nfds_; ++i)
-	{
-		if (fds_[i].events & POLLIN)
-			FD_SET (fds_[i].fd, &readFds);
-		if (fds_[i].events & POLLOUT)
-			FD_SET (fds_[i].fd, &writeFds);
-	}
-
-	timeval tv;
-	tv.tv_sec     = timeout_ / 1000;
-	tv.tv_usec    = (timeout_ % 1000) * 1000;
-	auto const rc = ::select (nfds_, &readFds, &writeFds, &exceptFds, &tv);
-	if (rc < 0)
-		return rc;
-
-	int count = 0;
-	for (nfds_t i = 0; i < nfds_; ++i)
-	{
-		bool counted    = false;
-		fds_[i].revents = 0;
-
-		if (FD_ISSET (fds_[i].fd, &readFds))
-		{
-			counted = true;
-			fds_[i].revents |= POLLIN;
-		}
-
-		if (FD_ISSET (fds_[i].fd, &writeFds))
-		{
-			counted = true;
-			fds_[i].revents |= POLLOUT;
-		}
-
-		if (FD_ISSET (fds_[i].fd, &exceptFds))
-		{
-			counted = true;
-			fds_[i].revents |= POLLERR;
-		}
-
-		if (counted)
-			++count;
-	}
-
-	return count;
-}
-#endif

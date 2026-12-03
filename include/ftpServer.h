@@ -104,13 +104,11 @@ private:
 	/// \brief Thread entry point
 	void threadFunc ();
 
-#ifndef __NDS__
 	/// \brief Thread
 	platform::Thread m_thread;
 
 	/// \brief Mutex
 	platform::Mutex m_lock;
-#endif
 
 	/// \brief Config
 	UniqueFtpConfig m_config;
@@ -139,10 +137,8 @@ private:
 	/// \note Lets loop() keep servicing existing sessions instead of sleeping
 	std::chrono::steady_clock::time_point m_acceptRetryTime;
 
-#ifndef __NDS__
 	/// \brief mDNS socket
 	UniqueSocket m_mdnsSocket;
-#endif
 
 	/// \brief ImGui window name
 	std::string m_name;

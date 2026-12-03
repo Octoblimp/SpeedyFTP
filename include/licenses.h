@@ -34,11 +34,9 @@ extern char const *const g_citro3dVersion;
 extern char const *const g_citro3dCopyright;
 #endif
 
-#if !defined(__NDS__)
 extern char const *const g_zlibLicense;
-#endif
 
-#if !defined(__NDS__) && !defined(__3DS__)
+#if !defined(__3DS__)
 extern char const *const g_glfwVersion;
 extern char const *const g_glfwCopyright;
 #else

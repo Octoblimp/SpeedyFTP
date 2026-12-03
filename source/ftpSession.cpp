@@ -56,20 +56,16 @@
 #include <string>
 using namespace std::chrono_literals;
 
-#if defined(__NDS__) || defined(__3DS__)
+#if defined(__3DS__)
 #define lstat stat
 #endif
 
-#ifdef __NDS__
-#define LOCKED(x) x
-#else
 #define LOCKED(x)                                                                                  \
 	do                                                                                             \
 	{                                                                                              \
 		auto const lock = std::scoped_lock (m_lock);                                               \
 		x;                                                                                         \
 	} while (0)
-#endif
 
 namespace
 {
@@ -90,7 +86,6 @@ std::time_t sanitizeMTime (std::time_t const mtime_)
 }
 }
 
-#ifndef __NDS__
 /// \brief CRC32 of (part of) a file, read on a worker thread so a big file
 /// doesn't stall every other client while it is checksummed
 struct FtpSession::HashJob
@@ -174,7 +169,6 @@ struct FtpSession::HashJob
 	/// \brief Worker thread
 	platform::Thread thread;
 };
-#endif
 
 namespace
 {
@@ -405,7 +399,6 @@ std::string buildPath (std::string_view const cwd_, std::string_view const args_
 	return path;
 }
 
-#ifndef __NDS__
 /// \brief A released AsyncFile still finishing on its own thread
 struct DrainingFile
 {
@@ -443,7 +436,6 @@ void waitForDrain (std::string const &path_)
 
 	reapDraining ();
 }
-#endif
 
 /// \brief Build resolved path from a parent and child
 /// \param cwd_ Parent directory
@@ -451,10 +443,8 @@ void waitForDrain (std::string const &path_)
 std::string buildResolvedPath (std::string_view const cwd_, std::string_view const args_)
 {
 	auto path = resolvePath (buildPath (cwd_, args_));
-#ifndef __NDS__
 	if (!path.empty ())
 		waitForDrain (path);
-#endif
 	return path;
 }
 
@@ -622,12 +612,9 @@ FtpSession::~FtpSession ()
 	closeCommand ();
 	closePasv ();
 	closeData ();
-#ifndef __NDS__
 	retireAsyncFile ();
-#endif
 }
 
-#ifndef __NDS__
 void FtpSession::retireAsyncFile ()
 {
 	m_asyncWait = false;
@@ -644,7 +631,6 @@ void FtpSession::drainAll ()
 {
 	s_draining.clear ();
 }
-#endif
 
 FtpSession::FtpSession (FtpConfig &config_, UniqueSocket commandSocket_)
     : m_config (config_),
@@ -675,9 +661,7 @@ FtpSession::FtpSession (FtpConfig &config_, UniqueSocket commandSocket_)
       m_devZero (false)
 {
 	{
-#ifndef __NDS__
 		auto const lock = m_config.lockGuard ();
-#endif
 		if (m_config.user ().empty ())
 			m_authorizedUser = true;
 		if (m_config.pass ().empty ())
@@ -704,9 +688,7 @@ bool FtpSession::transferring () const
 
 bool FtpSession::dead ()
 {
-#ifndef __NDS__
 	auto const lock = std::scoped_lock (m_lock);
-#endif
 	if (m_commandSocket || m_pasvSocket || m_dataSocket)
 		return false;
 
@@ -719,9 +701,7 @@ bool FtpSession::dead ()
 
 void FtpSession::draw ()
 {
-#ifndef __NDS__
 	auto const lock = std::scoped_lock (m_lock);
-#endif
 
 #ifdef CLASSIC
 	if (m_filePosition)
@@ -854,9 +834,7 @@ UniqueFtpSession FtpSession::create (FtpConfig &config_, UniqueSocket commandSoc
 
 bool FtpSession::poll (std::vector<UniqueFtpSession> const &sessions_)
 {
-#ifndef __NDS__
 	reapDraining ();
-#endif
 
 	// poll for pending close sockets first
 	std::vector<Socket::PollInfo> pollInfo;
@@ -879,9 +857,7 @@ bool FtpSession::poll (std::vector<UniqueFtpSession> const &sessions_)
 			error ("poll: %s\n", std::strerror (errno));
 			for (auto &session : sessions_)
 			{
-#ifndef __NDS__
 				auto const lock = std::scoped_lock (session->m_lock);
-#endif
 				session->m_pendingCloseSocket.clear ();
 			}
 		}
@@ -904,9 +880,7 @@ bool FtpSession::poll (std::vector<UniqueFtpSession> const &sessions_)
 							continue;
 						}
 
-#ifndef __NDS__
 						auto const lock = std::scoped_lock (session->m_lock);
-#endif
 						it = session->m_pendingCloseSocket.erase (it);
 					}
 				}
@@ -923,9 +897,7 @@ bool FtpSession::poll (std::vector<UniqueFtpSession> const &sessions_)
 			if (session->m_pendingCloseSocket.empty () || now < session->m_pendingCloseDeadline)
 				continue;
 
-#ifndef __NDS__
 			auto const lock = std::scoped_lock (session->m_lock);
-#endif
 			session->m_pendingCloseSocket.clear ();
 		}
 	}
@@ -939,15 +911,11 @@ bool FtpSession::poll (std::vector<UniqueFtpSession> const &sessions_)
 		if (!session->m_commandSocket && !session->m_pasvSocket && !session->m_dataSocket)
 			continue;
 
-#ifndef __NDS__
 		// a checksum is running: leave further commands unread until it is
 		// answered, and poll briefly so the answer goes out soon
 		auto const hashing = static_cast<bool> (session->m_hashJob);
 		if (hashing)
 			asyncWait = true;
-#else
-		constexpr bool hashing = false;
-#endif
 		if (session->m_commandSocket)
 		{
 			pollInfo.emplace_back (*session->m_commandSocket,
@@ -982,7 +950,6 @@ bool FtpSession::poll (std::vector<UniqueFtpSession> const &sessions_)
 			break;
 
 		case State::DATA_TRANSFER:
-#ifndef __NDS__
 			if (session->m_asyncWait)
 			{
 				// waiting on the disk thread, not the socket: leave the socket
@@ -990,7 +957,6 @@ bool FtpSession::poll (std::vector<UniqueFtpSession> const &sessions_)
 				asyncWait = true;
 				break;
 			}
-#endif
 
 			// we need to transfer data
 			if (session->m_recv)
@@ -1012,11 +978,9 @@ bool FtpSession::poll (std::vector<UniqueFtpSession> const &sessions_)
 
 	// poll for activity
 	auto const timeout = asyncWait ? 4ms : 100ms;
-#ifndef __NDS__
 	if (pollInfo.empty ())
 		platform::Thread::sleep (timeout);
 	else
-#endif
 	{
 		auto const rc = Socket::poll (pollInfo.data (), pollInfo.size (), timeout);
 		if (rc < 0)
@@ -1027,9 +991,7 @@ bool FtpSession::poll (std::vector<UniqueFtpSession> const &sessions_)
 			// instead of dropping every session and the listener
 			if (err == EINTR || err == EAGAIN || err == ENOMEM || err == ENOBUFS)
 			{
-#ifndef __NDS__
 				platform::Thread::sleep (16ms);
-#endif
 				return true;
 			}
 			return false;
@@ -1040,7 +1002,6 @@ bool FtpSession::poll (std::vector<UniqueFtpSession> const &sessions_)
 
 	for (auto &session : sessions_)
 	{
-#ifndef __NDS__
 		if (session->m_hashJob)
 		{
 			// still counts as activity: no idle timeout mid-checksum
@@ -1053,7 +1014,6 @@ bool FtpSession::poll (std::vector<UniqueFtpSession> const &sessions_)
 					session->readCommand (0);
 			}
 		}
-#endif
 
 		// only closing sockets left (handled above): the session is freed once
 		// they finish, as before; don't run transfer steps without sockets
@@ -1142,7 +1102,6 @@ bool FtpSession::poll (std::vector<UniqueFtpSession> const &sessions_)
 			}
 		}
 
-#ifndef __NDS__
 		if (session->m_asyncWait && session->m_state == State::DATA_TRANSFER)
 		{
 			// the disk thread may have caught up; carry on where it stopped
@@ -1154,7 +1113,6 @@ bool FtpSession::poll (std::vector<UniqueFtpSession> const &sessions_)
 					break;
 			}
 		}
-#endif
 
 		// the client hung up its command connection (FileZilla does this when a
 		// transfer is canceled): stop the transfer instead of carrying on alone
@@ -1219,9 +1177,7 @@ void FtpSession::setState (State const state_, bool const closePasv_, bool const
 	if (state_ == State::COMMAND)
 	{
 		{
-#ifndef __NDS__
 			auto const lock = std::scoped_lock (m_lock);
-#endif
 
 			m_restartPosition.reset ();
 			m_fileSize     = 0;
@@ -1235,10 +1191,8 @@ void FtpSession::setState (State const state_, bool const closePasv_, bool const
 		}
 
 		m_devZero = false;
-#ifndef __NDS__
 		// a write in progress keeps what was received; it finishes in the background
 		retireAsyncFile ();
-#endif
 		m_file.close ();
 		m_dir.close ();
 		m_zStream.reset ();
@@ -1867,9 +1821,7 @@ void FtpSession::xferFile (char const *const args_, XferFileMode const mode_)
 	}
 
 	{
-#ifndef __NDS__
 		auto const lock = std::scoped_lock (m_lock);
-#endif
 
 		// start progress and rate history at the resume offset for all file transfers
 		m_filePosition = restartPosition;
@@ -1887,7 +1839,6 @@ void FtpSession::xferFile (char const *const args_, XferFileMode const mode_)
 		return;
 	}
 
-#ifndef __NDS__
 	// binary transfers (nearly all of them) move the disk I/O off this thread
 	if (!m_devZero && !m_deflate && !m_ascii)
 	{
@@ -1897,7 +1848,6 @@ void FtpSession::xferFile (char const *const args_, XferFileMode const mode_)
 		else
 			info ("Low on memory: %s uses direct file I/O\n", path.c_str ());
 	}
-#endif
 
 	setState (State::DATA_CONNECT, false, true);
 
@@ -2150,7 +2100,6 @@ void FtpSession::xferDir (char const *const args_, XferDirMode const mode_, bool
 
 void FtpSession::readCommand (int const events_)
 {
-#ifndef __NDS__
 	// check out-of-band data
 	if (events_ & POLLPRI)
 	{
@@ -2197,7 +2146,6 @@ void FtpSession::readCommand (int const events_)
 		m_commandBuffer.clear ();
 		return;
 	}
-#endif
 
 	if (events_ & POLLIN)
 	{
@@ -2245,11 +2193,9 @@ void FtpSession::readCommand (int const events_)
 	// loop through commands
 	while (true)
 	{
-#ifndef __NDS__
 		// one checksum at a time: the rest wait for its answer
 		if (m_hashJob)
 			return;
-#endif
 
 		// must have at least enough data for the delimiter
 		auto const size = m_commandBuffer.usedSize ();
@@ -2778,7 +2724,6 @@ bool FtpSession::retrieveTransfer ()
 					}
 				}
 			}
-#ifndef __NDS__
 			else if (m_asyncFile)
 			{
 				rc = m_asyncFile->read (ioBuffer);
@@ -2789,7 +2734,6 @@ bool FtpSession::retrieveTransfer ()
 					return false;
 				}
 			}
-#endif
 			else
 				rc = m_file.read (ioBuffer);
 
@@ -2912,7 +2856,6 @@ bool FtpSession::storeTransfer ()
 				return false;
 			}
 
-#ifndef __NDS__
 			if (m_asyncFile)
 			{
 				// 226 only once every byte is on disk
@@ -2930,7 +2873,6 @@ bool FtpSession::storeTransfer ()
 					return false;
 				}
 			}
-#endif
 
 			sendResponse ("226 OK\r\n");
 			setState (State::COMMAND, true, true);
@@ -3000,7 +2942,6 @@ bool FtpSession::storeTransfer ()
 	if (!m_devZero)
 	{
 		// write any pending data
-#ifndef __NDS__
 		auto const rc = m_asyncFile ? m_asyncFile->write (m_xferBuffer) : m_file.write (m_xferBuffer);
 		if (rc < 0 && errno == EWOULDBLOCK && m_asyncFile)
 		{
@@ -3009,9 +2950,6 @@ bool FtpSession::storeTransfer ()
 			m_asyncWait = true;
 			return false;
 		}
-#else
-		auto const rc = m_file.write (m_xferBuffer);
-#endif
 		if (rc <= 0)
 		{
 			// error writing data
@@ -3145,9 +3083,7 @@ void FtpSession::FEAT (char const *args_)
 
 	setState (State::COMMAND, false, false);
 	sendResponse ("211-\r\n"
-#ifndef __NDS__
 	              " HASH CRC32*\r\n"
-#endif
 	              " MDTM\r\n"
 	              " MLST Type%s;Size%s;Modify%s;Perm%s;UNIX.mode%s;\r\n"
 	              " MODE Z\r\n"
@@ -3156,9 +3092,7 @@ void FtpSession::FEAT (char const *args_)
 	              " SIZE\r\n"
 	              " TVFS\r\n"
 	              " UTF8\r\n"
-#ifndef __NDS__
 	              " XCRC\r\n"
-#endif
 	              "\r\n"
 	              "211 End\r\n",
 	    m_mlstType ? "*" : "",
@@ -3542,9 +3476,7 @@ void FtpSession::PASS (char const *args_)
 	std::string pass;
 
 	{
-#ifndef __NDS__
 		auto const lock = m_config.lockGuard ();
-#endif
 		user = m_config.user ();
 		pass = m_config.pass ();
 	}
@@ -3595,7 +3527,7 @@ void FtpSession::PASV (char const *args_)
 
 	// create an address to bind
 	sockaddr_in addr = m_commandSocket->sockName ();
-#if defined(__NDS__) || defined(__3DS__)
+#if defined(__3DS__)
 	static std::uint16_t ephemeralPort = 5001;
 	if (ephemeralPort > 10000)
 		ephemeralPort = 5001;
@@ -3941,9 +3873,7 @@ void FtpSession::SITE (char const *args_)
 		              " Set password: SITE PASS <PASS>\r\n"
 		              " Set port: SITE PORT <PORT>\r\n"
 		              " Set deflate level: SITE DEFLATE <LEVEL>\r\n"
-#ifndef __NDS__
 		              " Set hostname: SITE HOST <HOSTNAME>\r\n"
-#endif
 #ifdef __3DS__
 		              " Set getMTime: SITE MTIME [0|1]\r\n"
 #endif
@@ -3961,9 +3891,7 @@ void FtpSession::SITE (char const *args_)
 	if (compare (command, "USER") == 0)
 	{
 		{
-#ifndef __NDS__
 			auto const lock = m_config.lockGuard ();
-#endif
 			m_config.setUser (std::string (arg));
 		}
 
@@ -3973,9 +3901,7 @@ void FtpSession::SITE (char const *args_)
 	else if (compare (command, "PASS") == 0)
 	{
 		{
-#ifndef __NDS__
 			auto const lock = m_config.lockGuard ();
-#endif
 			m_config.setPass (std::string (arg));
 		}
 
@@ -3987,9 +3913,7 @@ void FtpSession::SITE (char const *args_)
 		bool error = false;
 
 		{
-#ifndef __NDS__
 			auto const lock = m_config.lockGuard ();
-#endif
 			error = !m_config.setPort (arg);
 		}
 
@@ -4013,7 +3937,6 @@ void FtpSession::SITE (char const *args_)
 		sendResponse ("200 OK\r\n");
 		return;
 	}
-#ifndef __NDS__
 	else if (compare (command, "HOST") == 0)
 	{
 		{
@@ -4023,22 +3946,17 @@ void FtpSession::SITE (char const *args_)
 		}
 	}
 
-#endif
 #ifdef __3DS__
 	else if (compare (command, "MTIME") == 0)
 	{
 		if (arg == "0")
 		{
-#ifndef __NDS__
 			auto const lock = m_config.lockGuard ();
-#endif
 			m_config.setGetMTime (false);
 		}
 		else if (arg == "1")
 		{
-#ifndef __NDS__
 			auto const lock = m_config.lockGuard ();
-#endif
 			m_config.setGetMTime (true);
 		}
 		else
@@ -4053,9 +3971,7 @@ void FtpSession::SITE (char const *args_)
 		bool error;
 
 		{
-#ifndef __NDS__
 			auto const lock = m_config.lockGuard ();
-#endif
 			error = !m_config.save (FTPDCONFIG);
 		}
 
@@ -4233,26 +4149,15 @@ void FtpSession::STOU (char const *args_)
 void FtpSession::HASH (char const *args_)
 {
 	setState (State::COMMAND, false, false);
-#ifdef __NDS__
-	(void)args_;
-	sendResponse ("502 Command not implemented\r\n");
-#else
 	startHash (args_, true);
-#endif
 }
 
 void FtpSession::XCRC (char const *args_)
 {
 	setState (State::COMMAND, false, false);
-#ifdef __NDS__
-	(void)args_;
-	sendResponse ("502 Command not implemented\r\n");
-#else
 	startHash (args_, false);
-#endif
 }
 
-#ifndef __NDS__
 void FtpSession::startHash (char const *args_, bool const hash_)
 {
 	if (!authorized ())
@@ -4382,7 +4287,6 @@ void FtpSession::finishHash ()
 	else
 		sendResponse ("250 %08" PRIX32 "\r\n", job->crc);
 }
-#endif
 
 void FtpSession::STRU (char const *args_)
 {
@@ -4438,9 +4342,7 @@ void FtpSession::USER (char const *args_)
 	std::string pass;
 
 	{
-#ifndef __NDS__
 		auto const lock = m_config.lockGuard ();
-#endif
 		user = m_config.user ();
 		pass = m_config.pass ();
 	}

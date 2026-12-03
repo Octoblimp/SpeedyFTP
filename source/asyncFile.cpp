@@ -14,8 +14,6 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
-#ifndef __NDS__
-
 #include "asyncFile.h"
 
 #include "log.h"
@@ -332,4 +330,3 @@ void AsyncFile::writeLoop ()
 	m_done = true;
 }
 
-#endif

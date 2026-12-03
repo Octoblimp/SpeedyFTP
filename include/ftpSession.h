@@ -79,39 +79,23 @@ public:
 	/// \param sessions_ Sessions to poll
 	static bool poll (std::vector<UniqueFtpSession> const &sessions_);
 
-#ifndef __NDS__
 	/// \brief Wait for every canceled transfer's file to finish (server shutdown)
 	static void drainAll ();
-#endif
 
 private:
 	/// \brief Command buffer size
 	constexpr static auto COMMAND_BUFFERSIZE = 4096;
 
-#ifdef __NDS__
-	/// \brief Response buffer size
-	constexpr static auto RESPONSE_BUFFERSIZE = 4096;
-
-	/// \brief Transfer buffersize
-	constexpr static auto XFER_BUFFERSIZE = 8192;
-#else
 	/// \brief Response buffer size
 	constexpr static auto RESPONSE_BUFFERSIZE = 32768;
 
 	/// \brief Transfer buffersize
 	constexpr static auto XFER_BUFFERSIZE = 65536;
-#endif
 
 	/// \brief File buffersize
 	constexpr static auto FILE_BUFFERSIZE = 4 * XFER_BUFFERSIZE;
 
-#if defined(__NDS__)
-	/// \brief Socket buffer size
-	constexpr static auto SOCK_BUFFERSIZE = 4096;
-
-	/// \brief Amount of file position history to keep
-	constexpr static auto POSITION_HISTORY = 60;
-#elif defined(__3DS__)
+#if defined(__3DS__)
 	/// \brief Socket buffer size. Measured on hardware: 0xF000 and 0x8000 upload at ~2.5 MB/s,
 	/// but 0xFFFF and anything >= 0x10000 drop uploads to 13-70 KiB/s. Keep it below 64 KiB.
 	/// 0x8000 leaves the console's network service room for several transfers at once.
@@ -265,10 +249,8 @@ private:
 	/// \brief Transfer upload
 	bool storeTransfer ();
 
-#ifndef __NDS__
 	/// \brief Mutex
 	platform::Mutex m_lock;
-#endif
 
 	/// \brief FTP config
 	FtpConfig &m_config;
@@ -361,7 +343,6 @@ private:
 	/// \brief File being transferred
 	fs::File m_file;
 
-#ifndef __NDS__
 	/// \brief Binary file transfer with its disk I/O on a worker thread
 	std::unique_ptr<AsyncFile> m_asyncFile;
 
@@ -378,7 +359,6 @@ private:
 	/// \brief Don't try accepting the PASV connection again before this
 	std::chrono::steady_clock::time_point m_dataAcceptRetryTime;
 
-#ifndef __NDS__
 	/// \brief CRC32 of a file, computed on a worker thread (XCRC/HASH)
 	struct HashJob;
 	/// \brief Checksum in progress; commands wait until it is answered
@@ -392,14 +372,12 @@ private:
 
 	/// \brief Send the reply of a finished checksum
 	void finishHash ();
-#endif
 
 	/// \brief Send the 150 reply that starts a transfer
 	void sendReady ();
 
 	/// \brief Hand m_asyncFile to the background list without waiting on it
 	void retireAsyncFile ();
-#endif
 
 	/// \brief Directory being transferred
 	fs::Dir m_dir;

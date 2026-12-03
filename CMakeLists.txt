@@ -48,7 +48,7 @@ target_include_directories(${FTPD_TARGET} PRIVATE ${gsl_SOURCE_DIR}/include)
 
 target_link_libraries(${FTPD_TARGET} PRIVATE ZLIB::ZLIB)
 
-if(NINTENDO_3DS OR NINTENDO_DS)
+if(NINTENDO_3DS)
 	dkp_target_generate_symbol_list(${FTPD_TARGET})
 endif()
 
@@ -76,11 +76,11 @@ if(IPO_SUPPORTED)
 	)
 endif()
 
-if(FTPD_CLASSIC OR NINTENDO_DS)
+if(FTPD_CLASSIC)
 	target_compile_definitions(${FTPD_TARGET} PRIVATE CLASSIC)
 endif()
 
-if(NINTENDO_3DS OR NINTENDO_DS)
+if(NINTENDO_3DS)
 	target_compile_definitions(${FTPD_TARGET} PRIVATE
 		NO_IPV6
 		FTPDCONFIG="/config/${PROJECT_NAME}/${PROJECT_NAME}.cfg"
@@ -110,14 +110,12 @@ target_sources(${FTPD_TARGET} PRIVATE
 	source/socket.cpp
 )
 
-if(NOT NINTENDO_DS)
-	target_sources(${FTPD_TARGET} PRIVATE
-		source/mdns.cpp
-		include/mdns.h
-	)
-endif()
+target_sources(${FTPD_TARGET} PRIVATE
+	source/mdns.cpp
+	include/mdns.h
+)
 
-if(NOT FTPD_CLASSIC AND NOT NINTENDO_DS)
+if(NOT FTPD_CLASSIC)
 	target_include_directories(${FTPD_TARGET} PRIVATE ${imgui_SOURCE_DIR})
 
 	target_sources(${FTPD_TARGET} PRIVATE
@@ -233,22 +231,6 @@ if(NINTENDO_3DS)
 	ctr_create_3dsx(${FTPD_TARGET}
 		SMDH ${FTPD_TARGET}.smdh
 		ROMFS ${PROJECT_NAME}_romfs
-	)
-elseif(NINTENDO_DS)
-	target_link_libraries(${FTPD_TARGET} PRIVATE
-		dswifi9
-		fat
-	)
-
-	target_sources(${FTPD_TARGET} PRIVATE
-		source/nds/platform.cpp
-	)
-
-	nds_create_rom(${FTPD_TARGET}
-		NAME "${PROJECT_NAME} classic"
-		SUBTITLE1 "v${PROJECT_VERSION}${FTPD_PATCH}"
-		SUBTITLE2 "(c) 2026 mtheall"
-		ICON nds/icon.bmp
 	)
 else()
 	find_package(PkgConfig REQUIRED)

@@ -16,8 +16,6 @@
 
 #pragma once
 
-#ifndef __NDS__
-
 #include "fs.h"
 #include "ioBuffer.h"
 #include "platform.h"
@@ -123,4 +121,3 @@ private:
 	platform::Thread m_thread;
 };
 
-#endif

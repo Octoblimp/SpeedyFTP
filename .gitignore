@@ -1,11 +1,8 @@
-*.nds
-*.nds.xz
 *.3dsx
 *.3dsx.xz
 *.cia
 *.cia.xz
 *.elf
-*.nds
 *.smdh
 *~
 .gdb_history
@@ -14,6 +11,5 @@
 3ds/romfs/*.t3x
 linux/build
 linux/ftpd
-nds/build
 build*/
 dist/

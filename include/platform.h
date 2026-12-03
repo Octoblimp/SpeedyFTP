@@ -24,9 +24,7 @@
 
 #include "sockAddr.h"
 
-#if defined(__NDS__)
-#include <nds.h>
-#elif defined(__3DS__)
+#if defined(__3DS__)
 #include <3ds.h>
 #endif
 
@@ -99,7 +97,6 @@ struct steady_clock
 using steady_clock = std::chrono::steady_clock;
 #endif
 
-#ifndef __NDS__
 /// \brief Platform thread
 class Thread
 {
@@ -159,5 +156,4 @@ private:
 	/// \brief pimpl
 	std::unique_ptr<privateData_t> m_d;
 };
-#endif
 }

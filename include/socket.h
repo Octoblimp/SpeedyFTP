@@ -28,26 +28,7 @@
 #include <chrono>
 #include <memory>
 
-#ifdef __NDS__
-struct pollfd
-{
-	int fd;
-	int events;
-	int revents;
-};
-
-using nfds_t = unsigned int;
-
-extern "C" int poll (pollfd *fds_, nfds_t nfds_, int timeout_);
-
-#define POLLIN (1 << 0)
-#define POLLPRI (1 << 1)
-#define POLLOUT (1 << 2)
-#define POLLERR (1 << 3)
-#define POLLHUP (1 << 4)
-#else
 #include <poll.h>
-#endif
 
 class Socket;
 using UniqueSocket = std::unique_ptr<Socket>;
@@ -125,7 +106,6 @@ public:
 	/// \param max_ Largest size to try; halved on each refusal
 	void setLargeBuffers (std::size_t max_);
 
-#ifndef __NDS__
 	/// \brief Join multicast group
 	/// \param addr_ Multicast group address
 	/// \param iface_ Interface address
@@ -135,7 +115,6 @@ public:
 	/// \param addr_ Multicast group address
 	/// \param iface_ Interface address
 	bool dropMulticastGroup (SockAddr const &addr_, SockAddr const &iface_);
-#endif
 
 	/// \brief Read data
 	/// \param buffer_ Output buffer

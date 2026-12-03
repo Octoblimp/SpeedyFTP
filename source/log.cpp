@@ -80,10 +80,8 @@ struct Message
 /// \brief Log messages
 std::vector<Message> s_messages;
 
-#ifndef __NDS__
 /// \brief Log lock
 platform::Mutex s_lock;
-#endif
 
 #if defined(__3DS__) && !defined(CLASSIC)
 /// \brief Whether the log view sticks to the newest line (X turns it back on)
@@ -95,9 +93,7 @@ unsigned s_scrollFrames = 0;
 
 void drawLog ()
 {
-#ifndef __NDS__
 	auto const lock = std::scoped_lock (s_lock);
-#endif
 
 #ifdef CLASSIC
 	if (!s_logUpdated)
@@ -233,9 +229,7 @@ void drawLog ()
 #ifndef CLASSIC
 std::string getLog ()
 {
-#ifndef __NDS__
 	auto const lock = std::scoped_lock (s_lock);
-#endif
 
 	if (s_messages.empty ())
 		return {};
@@ -319,16 +313,12 @@ void addLog (LogLevel const level_, char const *const fmt_, va_list ap_)
 		return;
 #endif
 
-#ifndef __NDS__
 	thread_local
-#endif
 	    static char buffer[1024];
 
 	std::vsnprintf (buffer, sizeof (buffer), fmt_, ap_);
 
-#ifndef __NDS__
 	auto const lock = std::scoped_lock (s_lock);
-#endif
 #ifndef NDEBUG
 	// std::fprintf (stderr, "%s", s_prefix[level_]);
 	// std::fputs (buffer, stderr);
@@ -354,9 +344,7 @@ void addLog (LogLevel const level_, std::string_view const message_)
 			c = '?';
 	}
 
-#ifndef __NDS__
 	auto const lock = std::scoped_lock (s_lock);
-#endif
 #ifndef NDEBUG
 	// std::fprintf (stderr, "%s", s_prefix[level_]);
 	// std::fwrite (msg.data (), 1, msg.size (), stderr);

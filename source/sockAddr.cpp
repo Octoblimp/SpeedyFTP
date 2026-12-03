@@ -348,14 +348,8 @@ char const *SockAddr::name (char *buffer_, std::size_t size_) const
 	switch (m_addr.ss_family)
 	{
 	case AF_INET:
-#ifdef __NDS__
-		(void)buffer_;
-		(void)size_;
-		return inet_ntoa (reinterpret_cast<sockaddr_in const *> (&m_addr)->sin_addr);
-#else
 		return inet_ntop (
 		    AF_INET, &reinterpret_cast<sockaddr_in const *> (&m_addr)->sin_addr, buffer_, size_);
-#endif
 
 #ifndef NO_IPV6
 	case AF_INET6:
@@ -370,9 +364,6 @@ char const *SockAddr::name (char *buffer_, std::size_t size_) const
 
 char const *SockAddr::name () const
 {
-#ifdef __NDS__
-	return inet_ntoa (reinterpret_cast<sockaddr_in const *> (&m_addr)->sin_addr);
-#else
 #ifdef NO_IPV6
 	thread_local static char buffer[INET_ADDRSTRLEN];
 #else
@@ -380,5 +371,4 @@ char const *SockAddr::name () const
 #endif
 
 	return name (buffer, sizeof (buffer));
-#endif
 }

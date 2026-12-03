@@ -172,12 +172,10 @@ UniqueFtpConfig FtpConfig::load (gsl::not_null<gsl::czstring> const path_)
 	return config;
 }
 
-#ifndef __NDS__
 std::scoped_lock<platform::Mutex> FtpConfig::lockGuard ()
 {
 	return std::scoped_lock<platform::Mutex> (m_lock);
 }
-#endif
 
 bool FtpConfig::save (gsl::not_null<gsl::czstring> const path_)
 {
@@ -262,9 +260,8 @@ bool FtpConfig::setPort (std::string_view const port_)
 
 bool FtpConfig::setPort (std::uint16_t const port_)
 {
-#if defined(__NDS__) || defined(__3DS__)
+#if defined(__3DS__)
 	// 3DS is allowed < 1024, but not 0
-	// NDS is allowed < 1024, but 0 crashes the app
 	if (port_ == 0)
 	{
 		errno = EPERM;
