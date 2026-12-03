@@ -43,10 +43,8 @@ enum LogLevel
 /// \brief Draw log
 void drawLog ();
 
-#ifndef CLASSIC
 /// \brief Get log
 std::string getLog ();
-#endif
 
 /// \brief Add debug message to bound log
 /// \param fmt_ Message format

@@ -27,7 +27,6 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-#ifndef CLASSIC
 #include "imgui_citro3d.h"
 #include "imgui_font.h"
 
@@ -938,4 +937,3 @@ void imgui::citro3d::setZ (ImDrawList const *const, ImDrawCmd const *const cmd_)
 	    static_cast<std::uint32_t> (reinterpret_cast<std::uintptr_t> (cmd_->UserCallbackData)));
 	C3D_FVUnifSet (GPU_VERTEX_SHADER, s_zLocation, s_slider * s_z, 0.0f, 0.0f, 0.0f);
 }
-#endif

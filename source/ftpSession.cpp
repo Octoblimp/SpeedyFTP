@@ -27,9 +27,7 @@
 #include "mdns.h"
 #include "platform.h"
 
-#ifndef CLASSIC
 #include <imgui.h>
-#endif
 
 #include <arpa/inet.h>
 #include <sys/stat.h>
@@ -703,15 +701,6 @@ void FtpSession::draw ()
 {
 	auto const lock = std::scoped_lock (m_lock);
 
-#ifdef CLASSIC
-	if (m_filePosition)
-	{
-		std::fputs (fs::printSize (m_filePosition).c_str (), stdout);
-		std::fputc (' ', stdout);
-	}
-
-	std::fputs (m_workItem.empty () ? m_cwd.c_str () : m_workItem.c_str (), stdout);
-#else
 #ifdef __3DS__
 	ImGui::BeginChild (m_windowName.c_str (), ImVec2 (0.0f, 45.0f), true);
 #else
@@ -770,12 +759,10 @@ void FtpSession::draw ()
 	}
 
 	ImGui::EndChild ();
-#endif
 }
 
 void FtpSession::drawConnections ()
 {
-#ifndef CLASSIC
 #ifdef NO_IPV6
 	char peerName[INET_ADDRSTRLEN];
 	char sockName[INET_ADDRSTRLEN];
@@ -824,7 +811,6 @@ void FtpSession::drawConnections ()
 		sock->sockName ().name (sockName, sizeof (sockName));
 		ImGui::TextWrapped ("Closing %s -> %s", peerName, sockName);
 	}
-#endif
 }
 
 UniqueFtpSession FtpSession::create (FtpConfig &config_, UniqueSocket commandSocket_)

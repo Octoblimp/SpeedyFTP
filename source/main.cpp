@@ -24,32 +24,25 @@
 
 #include "ftpServer.h"
 
-#ifndef CLASSIC
 #include <imgui.h>
 
 #include <curl/curl.h>
-#endif
 
 #include <cstdio>
 #include <cstdlib>
 
 int main ()
 {
-#ifndef CLASSIC
 	curl_global_init (CURL_GLOBAL_ALL);
 	IMGUI_CHECKVERSION ();
 	ImGui::CreateContext ();
-#endif
 
 	if (!platform::init ())
 	{
-#ifndef CLASSIC
 		ImGui::DestroyContext ();
-#endif
 		return EXIT_FAILURE;
 	}
 
-#ifndef CLASSIC
 	auto &style = ImGui::GetStyle ();
 
 	// turn off window rounding
@@ -60,7 +53,6 @@ int main ()
 	style.Colors[ImGuiCol_FrameBg]        = ImVec4 (0.30f, 0.30f, 0.34f, 1.0f);
 	style.Colors[ImGuiCol_FrameBgHovered] = ImVec4 (0.34f, 0.42f, 0.52f, 1.0f);
 	style.Colors[ImGuiCol_FrameBgActive]  = ImVec4 (0.38f, 0.50f, 0.66f, 1.0f);
-#endif
 
 	auto server = FtpServer::create ();
 
@@ -76,8 +68,6 @@ int main ()
 
 	platform::exit ();
 
-#ifndef CLASSIC
 	ImGui::DestroyContext ();
 	curl_global_cleanup ();
-#endif
 }

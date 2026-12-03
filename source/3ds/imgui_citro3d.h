@@ -29,7 +29,6 @@
 
 #pragma once
 
-#ifndef CLASSIC
 #include <citro3d.h>
 
 #include <imgui.h>
@@ -68,4 +67,3 @@ void render (C3D_RenderTarget *topLeft_, C3D_RenderTarget *topRight_, C3D_Render
 void setZ (ImDrawList const *drawList_, ImDrawCmd const *drawCmd_);
 }
 }
-#endif

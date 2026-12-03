@@ -34,12 +34,6 @@
 #include <memory>
 #include <string>
 
-#ifdef CLASSIC
-extern PrintConsole g_statusConsole;
-extern PrintConsole g_logConsole;
-extern PrintConsole g_sessionConsole;
-#endif
-
 namespace platform
 {
 /// \brief Initialize platform
@@ -58,7 +52,7 @@ std::string const &hostname ();
 /// \brief Platform loop
 bool loop ();
 
-#if defined(__3DS__) && !defined(CLASSIC)
+#if defined(__3DS__)
 /// \brief Whether START was pressed since the last call (the server asks
 /// before quitting mid-transfer)
 bool takeQuitRequest ();

@@ -27,9 +27,7 @@
 #include "platform.h"
 #include "socket.h"
 
-#ifndef CLASSIC
 #include <curl/curl.h>
-#endif
 
 #include <atomic>
 #include <chrono>
@@ -81,7 +79,6 @@ private:
 	/// \brief Handle when network is lost
 	void handleNetworkLost ();
 
-#ifndef CLASSIC
 	/// \brief Show menu in the current window
 	void showMenu ();
 
@@ -96,7 +93,6 @@ private:
 
 	/// \brief Quit, asking first when a transfer would be cut short
 	void requestQuit ();
-#endif
 
 	/// \brief Server loop
 	void loop ();
@@ -149,7 +145,6 @@ private:
 	/// \brief Whether thread should quit
 	std::atomic_bool m_quit = false;
 
-#ifndef CLASSIC
 	/// \brief Log upload cURL context
 	CURLM *m_uploadLogCurlM = nullptr;
 	/// \brief Log upload mime context
@@ -161,9 +156,7 @@ private:
 	std::string m_uploadLogData;
 	/// \brief Log upload result
 	std::string m_uploadLogResult;
-#endif
 
-#ifndef CLASSIC
 	/// \brief Whether to show settings menu
 	bool m_showSettings = false;
 
@@ -193,5 +186,4 @@ private:
 	bool m_getMTimeSetting;
 #endif
 
-#endif
 };

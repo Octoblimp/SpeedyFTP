@@ -24,11 +24,9 @@
 
 #include "platform.h"
 
-#ifndef CLASSIC
 #include <imgui.h>
-#endif
 
-#if defined(__3DS__) && !defined(CLASSIC)
+#if defined(__3DS__)
 #include <3ds.h>
 #endif
 
@@ -45,10 +43,6 @@ constexpr auto MAX_LOGS = 250;
 #else
 /// \brief Maximum number of log messages to keep
 constexpr auto MAX_LOGS = 10000;
-#endif
-
-#ifdef CLASSIC
-bool s_logUpdated = true;
 #endif
 
 /// \brief Message prefix
@@ -83,7 +77,7 @@ std::vector<Message> s_messages;
 /// \brief Log lock
 platform::Mutex s_lock;
 
-#if defined(__3DS__) && !defined(CLASSIC)
+#if defined(__3DS__)
 /// \brief Whether the log view sticks to the newest line (X turns it back on)
 bool s_follow = true;
 /// \brief Frames L or R has been held
@@ -95,19 +89,8 @@ void drawLog ()
 {
 	auto const lock = std::scoped_lock (s_lock);
 
-#ifdef CLASSIC
-	if (!s_logUpdated)
-		return;
-
-	s_logUpdated = false;
-#endif
-
 	auto const maxLogs =
-#ifdef CLASSIC
-	    g_logConsole.windowHeight;
-#else
 	    MAX_LOGS;
-#endif
 
 	[[maybe_unused]] std::size_t erased = 0;
 	if (s_messages.size () > static_cast<unsigned> (maxLogs))
@@ -118,29 +101,6 @@ void drawLog ()
 		s_messages.erase (begin, end);
 	}
 
-#ifdef CLASSIC
-	char const *const s_colors[] = {
-	    [DEBUG]    = "\x1b[33;1m", // yellow
-	    [INFO]     = "\x1b[37;1m", // white
-	    [ERROR]    = "\x1b[31;1m", // red
-	    [COMMAND]  = "\x1b[32;1m", // green
-	    [RESPONSE] = "\x1b[36;1m", // cyan
-	};
-
-	auto it = std::begin (s_messages);
-	if (s_messages.size () > static_cast<unsigned> (g_logConsole.windowHeight))
-		it = std::next (it, s_messages.size () - g_logConsole.windowHeight);
-
-	consoleSelect (&g_logConsole);
-	while (it != std::end (s_messages))
-	{
-		std::fputs (s_colors[it->level], stdout);
-		std::fputs (it->message.c_str (), stdout);
-		++it;
-	}
-	std::fflush (stdout);
-	s_messages.clear ();
-#else
 	ImVec4 const s_colors[] = {
 	    [DEBUG]    = ImVec4 (1.0f, 1.0f, 0.4f, 1.0f),          // yellow
 	    [INFO]     = ImGui::GetStyleColorVec4 (ImGuiCol_Text), // normal
@@ -223,10 +183,8 @@ void drawLog ()
 	if (ImGui::GetScrollY () >= ImGui::GetScrollMaxY ())
 		ImGui::SetScrollHereY (1.0f);
 #endif
-#endif
 }
 
-#ifndef CLASSIC
 std::string getLog ()
 {
 	auto const lock = std::scoped_lock (s_lock);
@@ -255,7 +213,6 @@ std::string getLog ()
 
 	return log;
 }
-#endif
 
 void debug (char const *const fmt_, ...)
 {
@@ -324,9 +281,6 @@ void addLog (LogLevel const level_, char const *const fmt_, va_list ap_)
 	// std::fputs (buffer, stderr);
 #endif
 	s_messages.emplace_back (level_, buffer);
-#ifdef CLASSIC
-	s_logUpdated = true;
-#endif
 }
 
 void addLog (LogLevel const level_, std::string_view const message_)
@@ -350,7 +304,4 @@ void addLog (LogLevel const level_, std::string_view const message_)
 	// std::fwrite (msg.data (), 1, msg.size (), stderr);
 #endif
 	s_messages.emplace_back (level_, msg);
-#ifdef CLASSIC
-	s_logUpdated = true;
-#endif
 }

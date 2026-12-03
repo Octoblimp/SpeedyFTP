@@ -34,13 +34,7 @@ FetchContent_Populate(imgui)
 
 find_package(ZLIB REQUIRED)
 
-option(FTPD_CLASSIC "Build ${PROJECT_NAME} classic" OFF)
-
-if(FTPD_CLASSIC AND NINTENDO_3DS)
-	set(FTPD_TARGET "${PROJECT_NAME}-classic")
-else()
-	set(FTPD_TARGET "${PROJECT_NAME}")
-endif()
+set(FTPD_TARGET "${PROJECT_NAME}")
 
 add_executable(${FTPD_TARGET})
 
@@ -74,10 +68,6 @@ if(IPO_SUPPORTED)
 		INTERPROCEDURAL_OPTIMIZATION_RELWITHDEBINFO TRUE
 		INTERPROCEDURAL_OPTIMIZATION_MINSIZEREL TRUE
 	)
-endif()
-
-if(FTPD_CLASSIC)
-	target_compile_definitions(${FTPD_TARGET} PRIVATE CLASSIC)
 endif()
 
 if(NINTENDO_3DS)
@@ -115,25 +105,23 @@ target_sources(${FTPD_TARGET} PRIVATE
 	include/mdns.h
 )
 
-if(NOT FTPD_CLASSIC)
-	target_include_directories(${FTPD_TARGET} PRIVATE ${imgui_SOURCE_DIR})
+target_include_directories(${FTPD_TARGET} PRIVATE ${imgui_SOURCE_DIR})
 
-	target_sources(${FTPD_TARGET} PRIVATE
-		include/licenses.h
-		source/licenses.cpp
+target_sources(${FTPD_TARGET} PRIVATE
+	include/licenses.h
+	source/licenses.cpp
 
-		${imgui_SOURCE_DIR}/imconfig.h
-		${imgui_SOURCE_DIR}/imgui.h
-		${imgui_SOURCE_DIR}/imgui.cpp
-		${imgui_SOURCE_DIR}/imgui_draw.cpp
-		${imgui_SOURCE_DIR}/imgui_internal.h
-		${imgui_SOURCE_DIR}/imgui_tables.cpp
-		${imgui_SOURCE_DIR}/imgui_widgets.cpp
-		${imgui_SOURCE_DIR}/imstb_rectpack.h
-		${imgui_SOURCE_DIR}/imstb_textedit.h
-		${imgui_SOURCE_DIR}/imstb_truetype.h
-	)
-endif()
+	${imgui_SOURCE_DIR}/imconfig.h
+	${imgui_SOURCE_DIR}/imgui.h
+	${imgui_SOURCE_DIR}/imgui.cpp
+	${imgui_SOURCE_DIR}/imgui_draw.cpp
+	${imgui_SOURCE_DIR}/imgui_internal.h
+	${imgui_SOURCE_DIR}/imgui_tables.cpp
+	${imgui_SOURCE_DIR}/imgui_widgets.cpp
+	${imgui_SOURCE_DIR}/imstb_rectpack.h
+	${imgui_SOURCE_DIR}/imstb_textedit.h
+	${imgui_SOURCE_DIR}/imstb_truetype.h
+)
 
 if(NOT UNIX)
 	target_sources(${FTPD_TARGET} PRIVATE
@@ -148,21 +136,6 @@ if(NINTENDO_3DS)
 	target_sources(${FTPD_TARGET} PRIVATE
 		source/3ds/platform.cpp
 	)
-
-	if(FTPD_CLASSIC)
-		ctr_generate_smdh(${FTPD_TARGET}.smdh
-			NAME "${PROJECT_NAME} classic"
-			DESCRIPTION "v${PROJECT_VERSION}${FTPD_PATCH}"
-			AUTHOR "(c) 2026 Michael Theall, Dave Murphy, TuxSH"
-			ICON meta/icon.png
-		)
-
-		ctr_create_3dsx(${FTPD_TARGET}
-			SMDH ${FTPD_TARGET}.smdh
-		)
-		return()
-	endif()
-
 
 	target_compile_definitions(${FTPD_TARGET} PRIVATE
 		ANTI_ALIAS=0

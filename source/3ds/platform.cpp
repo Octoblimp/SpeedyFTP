@@ -32,11 +32,9 @@
 #include <citro3d.h>
 #include <tex3ds.h>
 
-#ifndef CLASSIC
 #include <imgui.h>
 
 #include "gfx.h"
-#endif
 
 #include <arpa/inet.h>
 #include <malloc.h>
@@ -53,12 +51,6 @@
 #include <random>
 #include <span>
 #include <vector>
-
-#ifdef CLASSIC
-PrintConsole g_statusConsole;
-PrintConsole g_logConsole;
-PrintConsole g_sessionConsole;
-#endif
 
 namespace
 {
@@ -96,10 +88,6 @@ unsigned s_buttons = 0;
 /// \brief APT hook cookie
 aptHookCookie s_aptHookCookie;
 
-#ifdef CLASSIC
-/// \brief Host address
-in_addr_t s_addr = 0;
-#else
 /// \brief Screen width
 constexpr auto SCREEN_WIDTH = 400.0f;
 /// \brief Screen height
@@ -144,7 +132,6 @@ Tex3DS_Texture s_gfxT3x;
 
 /// \brief Performance timer
 TickCounter s_timer;
-#endif
 
 /// \brief Enable backlight
 /// \param enable_ Whether to enable backligh
@@ -259,19 +246,8 @@ bool getNetworkVisibility ()
 		if (R_FAILED (result))
 			error ("ACU_GetWifiStatus: result 0x%lx\n", result);
 
-#ifdef CLASSIC
-		s_addr = 0;
-#endif
 		return false;
 	}
-
-#ifdef CLASSIC
-	if (!s_addr)
-		s_addr = gethostid ();
-
-	if (s_addr == INADDR_BROADCAST)
-		s_addr = 0;
-#endif
 
 	return true;
 }
@@ -318,7 +294,6 @@ void startNetwork ()
 /// \brief Draw citro3d logo
 void drawLogo ()
 {
-#ifndef CLASSIC
 	// get citro3d logo subtexture
 	auto subTex = Tex3DS_GetSubTexture (s_gfxT3x, gfx_c3dlogo_idx);
 
@@ -352,10 +327,8 @@ void drawLogo ()
 	    ImVec2 (x2, y2 + screenHeight * 0.5f),
 	    uv1,
 	    uv2);
-#endif
 }
 
-#ifndef CLASSIC
 struct Bubble
 {
 	float x;
@@ -393,9 +366,7 @@ std::vector<Bubble> &getBubbles ()
 
 	return bubbles;
 }
-#endif
 
-#ifndef CLASSIC
 void drawBubbles (ImDrawList *const drawList_, std::span<Bubble> const bubbles_, float const dt_)
 {
 	auto const &io = ImGui::GetIO ();
@@ -435,11 +406,9 @@ void drawBubbles (ImDrawList *const drawList_, std::span<Bubble> const bubbles_,
 	if (lastZ != 0.0f)
 		drawList_->AddCallback (&imgui::citro3d::setZ, std::bit_cast<void *> (0.0f));
 }
-#endif
 
 void drawBubbles ()
 {
-#ifndef CLASSIC
 	osTickCounterUpdate (&s_timer);
 	auto const ticks = osTickCounterRead (&s_timer);
 	osTickCounterStart (&s_timer);
@@ -460,13 +429,11 @@ void drawBubbles ()
 
 	drawBubbles (ImGui::GetBackgroundDrawList (), back, dt);
 	drawBubbles (ImGui::GetForegroundDrawList (), front, dt);
-#endif
 }
 
 /// \brief Draw status
 void drawStatus ()
 {
-#ifndef CLASSIC
 	constexpr unsigned batteryLevels[] = {
 	    gfx_battery0_idx,
 	    gfx_battery0_idx,
@@ -552,7 +519,6 @@ void drawStatus ()
 	auto const size = ImGui::CalcTextSize (buffer);
 	auto const p5   = ImVec2 (p3.x - size.x - style.FramePadding.x, style.FramePadding.y);
 	ImGui::GetForegroundDrawList ()->AddText (p5, ImGui::GetColorU32 (ImGuiCol_Text), buffer);
-#endif
 }
 }
 
@@ -564,24 +530,10 @@ bool platform::init ()
 	acInit ();
 	ndmuInit ();
 	ptmuInit ();
-#ifndef CLASSIC
 	romfsInit ();
-#endif
 	gfxInit (GSP_BGR8_OES, GSP_BGR8_OES, false);
 
-#ifdef CLASSIC
-	gfxSet3D (false);
-
-	consoleInit (GFX_TOP, &g_statusConsole);
-	consoleInit (GFX_TOP, &g_logConsole);
-	consoleInit (GFX_BOTTOM, &g_sessionConsole);
-
-	consoleSetWindow (&g_statusConsole, 0, 0, 50, 1);
-	consoleSetWindow (&g_logConsole, 0, 1, 50, 29);
-	consoleSetWindow (&g_sessionConsole, 0, 0, 40, 30);
-#else
 	gfxSet3D (true);
-#endif
 
 #ifndef NDEBUG
 	consoleDebugInit (debugDevice_SVC);
@@ -590,7 +542,6 @@ bool platform::init ()
 
 	aptHook (&s_aptHookCookie, handleAPTHook, nullptr);
 
-#ifndef CLASSIC
 	// initialize citro3d
 	C3D_Init (4 * C3D_DEFAULT_CMDBUF_SIZE);
 
@@ -653,7 +604,6 @@ bool platform::init ()
 
 	// ImGui's navigation cursor extends four pixels beyond each widget, even at half scale.
 	style.ItemSpacing.y = 4.0f;
-#endif
 
 	return true;
 }
@@ -683,7 +633,6 @@ std::string const &platform::hostname ()
 	return hostname;
 }
 
-#ifndef CLASSIC
 namespace
 {
 /// \brief START was pressed and the server has not acted on it yet
@@ -696,7 +645,6 @@ bool platform::takeQuitRequest ()
 	s_quitRequested      = false;
 	return requested;
 }
-#endif
 
 bool platform::loop ()
 {
@@ -714,12 +662,8 @@ bool platform::loop ()
 	// check if the user wants to exit
 	if (kDown & KEY_START)
 	{
-#ifdef CLASSIC
-		return false;
-#else
 		// the server quits, or first asks when a transfer would be cut short
 		s_quitRequested = true;
-#endif
 	}
 
 	// check if the user wants to toggle the backlight
@@ -745,7 +689,6 @@ bool platform::loop ()
 		s_buttons |= kHeld;
 	}
 
-#ifndef CLASSIC
 	auto &io = ImGui::GetIO ();
 
 	// setup display metrics
@@ -754,7 +697,6 @@ bool platform::loop ()
 
 	imgui::ctru::newFrame ();
 	ImGui::NewFrame ();
-#endif
 
 	return true;
 }
@@ -765,11 +707,6 @@ void platform::render ()
 	drawBubbles ();
 	drawStatus ();
 
-#ifdef CLASSIC
-	gfxFlushBuffers ();
-	gspWaitForVBlank ();
-	gfxSwapBuffers ();
-#else
 	ImGui::Render ();
 
 	C3D_FrameBegin (C3D_FRAME_SYNCDRAW);
@@ -777,12 +714,10 @@ void platform::render ()
 	imgui::citro3d::render (s_topLeft, s_topRight, s_bottom);
 
 	C3D_FrameEnd (0);
-#endif
 }
 
 void platform::exit ()
 {
-#ifndef CLASSIC
 	imgui::citro3d::exit ();
 
 	// free graphics
@@ -799,7 +734,6 @@ void platform::exit ()
 
 	// deinitialize citro3d
 	C3D_Fini ();
-#endif
 
 	if (s_ndmuLocked)
 	{
@@ -824,9 +758,7 @@ void platform::exit ()
 		enableBacklight (true);
 
 	gfxExit ();
-#ifndef CLASSIC
 	romfsExit ();
-#endif
 	ptmuExit ();
 	ndmuExit ();
 	acExit ();

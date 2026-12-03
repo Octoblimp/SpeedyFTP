@@ -27,7 +27,6 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-#ifndef CLASSIC
 #include "imgui_ctru.h"
 
 #include <imgui.h>
@@ -260,4 +259,3 @@ void imgui::ctru::newFrame ()
 	updateGamepads (io);
 	updateKeyboard (io);
 }
-#endif

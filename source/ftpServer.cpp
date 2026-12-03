@@ -37,7 +37,6 @@
 #include <citro3d.h>
 #endif
 
-#ifndef CLASSIC
 #include <imgui.h>
 
 #include <jansson.h>
@@ -46,7 +45,6 @@
 #include <curl/multi.h>
 #ifndef NDEBUG
 #include <curl/curl.h>
-#endif
 #endif
 
 #include <sys/statvfs.h>
@@ -99,7 +97,6 @@ platform::Mutex s_lock;
 /// \brief Free space string
 std::string s_freeSpace;
 
-#ifndef CLASSIC
 #ifndef NDEBUG
 std::string printable (std::string_view const data_)
 {
@@ -197,7 +194,6 @@ std::size_t curlCallback (void *const contents_,
 
 	return total;
 }
-#endif
 }
 
 ///////////////////////////////////////////////////////////////////////////
@@ -211,7 +207,6 @@ FtpServer::~FtpServer ()
 	m_sessions.clear ();
 	FtpSession::drainAll ();
 
-#ifndef CLASSIC
 	if (m_uploadLogCurl)
 	{
 		curl_multi_remove_handle (m_uploadLogCurlM, m_uploadLogCurl);
@@ -221,15 +216,11 @@ FtpServer::~FtpServer ()
 
 	if (m_uploadLogCurlM)
 		curl_multi_cleanup (m_uploadLogCurlM);
-#endif
 }
 
 FtpServer::FtpServer (UniqueFtpConfig config_)
-    : m_config (std::move (config_))
-#ifndef CLASSIC
-      ,
+    : m_config (std::move (config_)),
       m_hostnameSetting (m_config->hostname ())
-#endif
 {
 	mdns::setHostname (m_config->hostname ());
 
@@ -245,56 +236,6 @@ FtpServer::FtpServer (UniqueFtpConfig config_)
 void FtpServer::draw ()
 {
 
-#ifdef CLASSIC
-	{
-		char port[7];
-		auto const lock = std::scoped_lock (m_lock);
-		if (m_socket)
-			std::sprintf (port, ":%u", m_socket->sockName ().port ());
-
-		consoleSelect (&g_statusConsole);
-		std::printf ("\x1b[0;0H\x1b[32;1m%s \x1b[36;1m%s%s",
-		    STATUS_STRING,
-		    m_socket ? m_socket->sockName ().name () : "Waiting on WiFi",
-		    m_socket ? port : "");
-
-		char timeBuffer[16];
-		auto const now = std::time (nullptr);
-		std::strftime (timeBuffer, sizeof (timeBuffer), "%H:%M:%S", std::localtime (&now));
-
-		std::printf (" \x1b[37;1m%s", timeBuffer);
-
-		std::fputs ("\x1b[K", stdout);
-		std::fflush (stdout);
-	}
-
-	{
-		auto const lock = std::scoped_lock (s_lock);
-		if (!s_freeSpace.empty ())
-		{
-			consoleSelect (&g_statusConsole);
-			std::printf ("\x1b[0;%uH\x1b[32;1m%s",
-			    static_cast<unsigned> (g_statusConsole.windowWidth - s_freeSpace.size () + 1),
-			    s_freeSpace.c_str ());
-			std::fflush (stdout);
-		}
-	}
-
-	{
-		auto const lock = std::scoped_lock (m_lock);
-		consoleSelect (&g_sessionConsole);
-		std::fputs ("\x1b[2J", stdout);
-		for (auto &session : m_sessions)
-		{
-			session->draw ();
-			if (&session != &m_sessions.back ())
-				std::fputc ('\n', stdout);
-		}
-		std::fflush (stdout);
-	}
-
-	drawLog ();
-#else
 	auto const &io    = ImGui::GetIO ();
 	auto const width  = io.DisplaySize.x;
 	auto const height = io.DisplaySize.y;
@@ -371,7 +312,6 @@ void FtpServer::draw ()
 	}
 
 	ImGui::End ();
-#endif
 }
 
 bool FtpServer::quit ()
@@ -496,7 +436,6 @@ void FtpServer::handleNetworkLost ()
 	info ("Stopped server at %s\n", m_name.c_str ());
 }
 
-#ifndef CLASSIC
 void FtpServer::showMenu ()
 {
 	auto const prevShowSettings = m_showSettings;
@@ -915,7 +854,6 @@ void FtpServer::showAbout ()
 		ImGui::EndPopup ();
 	}
 }
-#endif
 
 void FtpServer::loop ()
 {
@@ -928,7 +866,6 @@ void FtpServer::loop ()
 			handleNetworkFound ();
 	}
 
-#ifndef CLASSIC
 	{
 		auto const lock = std::scoped_lock (m_lock);
 		if (m_uploadLogCurl.load (std::memory_order_relaxed))
@@ -977,7 +914,6 @@ void FtpServer::loop ()
 			}
 		}
 	}
-#endif
 
 #ifdef __3DS__
 	// every session holds sockets and buffers in the console's network service,
