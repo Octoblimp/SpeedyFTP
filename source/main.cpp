@@ -71,7 +71,7 @@ int main ()
 		platform::render ();
 	}
 
-	// clean up resources before exiting switch/3ds services
+	// clean up resources before exiting 3ds services
 	server.reset ();
 
 	platform::exit ();

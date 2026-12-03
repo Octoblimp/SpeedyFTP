@@ -56,7 +56,7 @@
 #include <string>
 using namespace std::chrono_literals;
 
-#if defined(__NDS__) || defined(__3DS__) || defined(__SWITCH__)
+#if defined(__NDS__) || defined(__3DS__)
 #define lstat stat
 #endif
 
@@ -1468,7 +1468,7 @@ int FtpSession::fillDirent (stat_t const &st_, std::string_view const path_, cha
 					type_ = "file";
 				else if (S_ISDIR (st_.st_mode))
 					type_ = "dir";
-#if !defined(__3DS__) && !defined(__SWITCH__)
+#if !defined(__3DS__)
 				else if (S_ISLNK (st_.st_mode))
 					type_ = "os.unix=symlink";
 				else if (S_ISCHR (st_.st_mode))
@@ -1649,9 +1649,6 @@ int FtpSession::fillDirent (stat_t const &st_, std::string_view const path_, cha
 #ifdef __3DS__
 		auto const owner = "3DS";
 		auto const group = "3DS";
-#elif defined(__SWITCH__)
-		auto const owner = "Switch";
-		auto const group = "Switch";
 #else
 		char owner[32];
 		char group[32];
@@ -1665,7 +1662,7 @@ int FtpSession::fillDirent (stat_t const &st_, std::string_view const path_, cha
 		    // clang-format off
 		    S_ISREG (st_.st_mode)  ? '-' :
 		    S_ISDIR (st_.st_mode)  ? 'd' :
-#if !defined(__3DS__) && !defined(__SWITCH__)
+#if !defined(__3DS__)
 		    S_ISLNK (st_.st_mode)  ? 'l' :
 		    S_ISCHR (st_.st_mode)  ? 'c' :
 		    S_ISBLK (st_.st_mode)  ? 'b' :

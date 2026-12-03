@@ -80,17 +80,6 @@ public:
 	bool getMTime () const;
 #endif
 
-#ifdef __SWITCH__
-	/// \brief Whether to enable access point
-	bool enableAP () const;
-
-	/// \brief Access point SSID
-	std::string const &ssid () const;
-
-	/// \brief Access point passphrase
-	std::string const &passphrase () const;
-#endif
-
 	/// \brief Set user
 	/// \param user_ User
 	/// \note Stops at the first null character
@@ -128,20 +117,6 @@ public:
 	void setGetMTime (bool getMTime_);
 #endif
 
-#ifdef __SWITCH__
-	/// \brief Set whether to enable access point
-	/// \param enable_ Whether to enable access point
-	void setEnableAP (bool enable_);
-
-	/// \brief Set access point SSID
-	/// \param ssid_ SSID
-	void setSSID (std::string_view ssid_);
-
-	/// \brief Set access point passphrase
-	/// \param passphrase_ Passphrase
-	void setPassphrase (std::string_view passphrase_);
-#endif
-
 private:
 	FtpConfig ();
 
@@ -170,14 +145,4 @@ private:
 	bool m_getMTime = true;
 #endif
 
-#ifdef __SWITCH__
-	/// \brief Whether to enable access point
-	bool m_enableAP = false;
-
-	/// \brief Access point SSID
-	std::string m_ssid = "ftpd";
-
-	/// \brief Access point passphrase
-	std::string m_passphrase;
-#endif
 };

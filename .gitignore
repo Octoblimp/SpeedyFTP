@@ -5,12 +5,7 @@
 *.cia
 *.cia.xz
 *.elf
-*.nacp
 *.nds
-*.nro
-*.nro.xz
-*.nso
-*.pfs0
 *.smdh
 *~
 .gdb_history
@@ -20,9 +15,5 @@
 linux/build
 linux/ftpd
 nds/build
-switch/build
-switch-classic/build
-switch/romfs/*.zst
-switch/romfs/shaders/*.dksh
 build*/
 dist/

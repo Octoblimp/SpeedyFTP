@@ -24,11 +24,7 @@
 
 #include <imgui.h>
 
-#ifdef __SWITCH__
-#include <zstd.h>
-#endif
-
-#if !defined(__NDS__) && !defined(__3DS__) && !defined(__SWITCH__)
+#if !defined(__NDS__) && !defined(__3DS__)
 #include <GLFW/glfw3.h>
 #endif
 
@@ -61,55 +57,6 @@ char const *const g_citro3dVersion = "citro3d";
 char const *const g_citro3dCopyright = "Copyright (C) 2014-2020 fincs";
 #endif
 
-#ifdef __SWITCH__
-char const *const g_libnxVersion  = "libnx";
-char const *const g_deko3dVersion = "deko3d";
-char const *const g_zstdVersion   = "zStandard " ZSTD_VERSION_STRING;
-
-char const *const g_libnxCopyright  = "Copyright (C) 2017-2026 libnx Authors";
-char const *const g_deko3dCopyright = "Copyright (C) 2018-2023 fincs\n";
-char const *const g_zstdCopyright =
-    "Copyright (C) 2016-present, Facebook, Inc. All rights reserved.";
-
-char const *const g_libnxLicense =
-    "Permission to use, copy, modify, and/or distribute this software for any purpose with or "
-    "without fee is hereby granted, provided that the above copyright notice and this permission "
-    "notice appear in all copies.\n"
-    "\n"
-    "THE SOFTWARE IS PROVIDED \"AS IS\" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH REGARD TO "
-    "THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS. IN NO EVENT "
-    "SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY "
-    "DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF "
-    "CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE "
-    "OR PERFORMANCE OF THIS SOFTWARE.";
-
-char const *const g_zstdLicense =
-    "BSD License\n"
-    "\n"
-    "Redistribution and use in source and binary forms, with or without modification, are "
-    "permitted provided that the following conditions are met:\n"
-    "\n"
-    "* Redistributions of source code must retain the above copyright notice, this list of "
-    "conditions and the following disclaimer.\n"
-    "\n"
-    "* Redistributions in binary form must reproduce the above copyright notice, this list of "
-    "conditions and the following disclaimer in the documentation and/or other materials provided "
-    "with the distribution.\n"
-    "\n"
-    "* Neither the name Facebook nor the names of its contributors may be used to endorse or "
-    "promote products derived from this software without specific prior written permission.\n"
-    "\n"
-    "THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS \"AS IS\" AND ANY EXPRESS "
-    "OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF "
-    "MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE "
-    "COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, "
-    "EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE "
-    "GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED "
-    "AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING "
-    "NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED "
-    "OF THE POSSIBILITY OF SUCH DAMAGE.";
-#endif
-
 #if !defined(__NDS__)
 char const *const g_zlibLicense =
     "This software is provided 'as-is', without any express or implied warranty.  In no event will "
@@ -127,7 +74,7 @@ char const *const g_zlibLicense =
     "3. This notice may not be removed or altered from any source distribution.";
 #endif
 
-#if !defined(__NDS__) && !defined(__3DS__) && !defined(__SWITCH__)
+#if !defined(__NDS__) && !defined(__3DS__)
 #define STR(x) #x
 #define XSTR(x) STR (x)
 #define GLFW_VERSION_STRING                                                                        \

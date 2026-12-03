@@ -36,7 +36,7 @@ find_package(ZLIB REQUIRED)
 
 option(FTPD_CLASSIC "Build ${PROJECT_NAME} classic" OFF)
 
-if(FTPD_CLASSIC AND (NINTENDO_SWITCH OR NINTENDO_3DS))
+if(FTPD_CLASSIC AND NINTENDO_3DS)
 	set(FTPD_TARGET "${PROJECT_NAME}-classic")
 else()
 	set(FTPD_TARGET "${PROJECT_NAME}")
@@ -48,7 +48,7 @@ target_include_directories(${FTPD_TARGET} PRIVATE ${gsl_SOURCE_DIR}/include)
 
 target_link_libraries(${FTPD_TARGET} PRIVATE ZLIB::ZLIB)
 
-if(NINTENDO_SWITCH OR NINTENDO_3DS OR NINTENDO_DS)
+if(NINTENDO_3DS OR NINTENDO_DS)
 	dkp_target_generate_symbol_list(${FTPD_TARGET})
 endif()
 
@@ -80,7 +80,7 @@ if(FTPD_CLASSIC OR NINTENDO_DS)
 	target_compile_definitions(${FTPD_TARGET} PRIVATE CLASSIC)
 endif()
 
-if(NINTENDO_SWITCH OR NINTENDO_3DS OR NINTENDO_DS)
+if(NINTENDO_3DS OR NINTENDO_DS)
 	target_compile_definitions(${FTPD_TARGET} PRIVATE
 		NO_IPV6
 		FTPDCONFIG="/config/${PROJECT_NAME}/${PROJECT_NAME}.cfg"
@@ -146,102 +146,7 @@ if(NOT UNIX)
 	)
 endif()
 
-if(NINTENDO_SWITCH)
-	target_sources(${FTPD_TARGET} PRIVATE
-		source/switch/init.c
-		source/switch/platform.cpp
-	)
-
-	if(FTPD_CLASSIC)
-		nx_generate_nacp(${FTPD_TARGET}.nacp
-			NAME "${PROJECT_NAME} classic"
-			AUTHOR "(c) 2026 Michael Theall, Dave Murphy, TuxSH"
-			VERSION "${PROJECT_VERSION}${FTPD_PATCH}"
-		)
-
-		nx_create_nro(${FTPD_TARGET}
-			NACP ${FTPD_TARGET}.nacp
-			ICON meta/${PROJECT_NAME}.jpg
-		)
-		return()
-	endif()
-
-	find_package(PkgConfig REQUIRED)
-	pkg_check_modules(CURL libcurl IMPORTED_TARGET)
-	pkg_check_modules(ZSTD libzstd IMPORTED_TARGET)
-	pkg_check_modules(jansson jansson IMPORTED_TARGET)
-
-	target_link_libraries(${FTPD_TARGET} PRIVATE
-		deko3d$<$<CONFIG:Debug>:d>
-		PkgConfig::CURL
-		PkgConfig::ZSTD
-		PkgConfig::jansson
-	)
-
-	target_sources(${FTPD_TARGET} PRIVATE
-		source/switch/imgui_deko3d.cpp
-		source/switch/imgui_deko3d.h
-		source/switch/imgui_nx.cpp
-		source/switch/imgui_nx.h
-	)
-
-	target_compile_options(${FTPD_TARGET} PRIVATE -include deko3d.h)
-
-	dkp_add_asset_target(${PROJECT_NAME}_romfs ${CMAKE_CURRENT_BINARY_DIR}/romfs)
-
-	nx_add_shader_program(imgui_fsh source/switch/imgui_fsh.glsl frag)
-	nx_add_shader_program(imgui_vsh source/switch/imgui_vsh.glsl vert)
-
-	foreach(PNG
-		airplane_icon.png
-		battery_icon.png
-		charging_icon.png
-		deko3d.png
-		eth_icon.png
-		eth_none_icon.png
-		wifi1_icon.png
-		wifi2_icon.png
-		wifi3_icon.png
-		wifi_none_icon.png)
-		string(REGEX REPLACE "[.]png$" ".rgba" RGBA ${PNG})
-		string(REGEX REPLACE "[.]png$" ".rgba.zst" ZST ${PNG})
-
-		add_custom_command(OUTPUT ${ZST}
-			COMMAND
-				convert ${CMAKE_CURRENT_SOURCE_DIR}/switch/gfx/${PNG} -depth 8 RGBA:${RGBA}
-			COMMAND
-				zstd -f ${RGBA} -o ${ZST} --ultra -22
-			MAIN_DEPENDENCY
-				switch/gfx/${PNG}
-			BYPRODUCTS
-				${RGBA}
-		)
-		add_custom_target(${ZST}_target DEPENDS ${ZST})
-
-		dkp_set_target_file(${ZST}_target ${ZST})
-		dkp_install_assets(${PROJECT_NAME}_romfs TARGETS ${ZST}_target)
-	endforeach()
-
-	dkp_install_assets(${PROJECT_NAME}_romfs
-		DESTINATION
-			shaders
-		TARGETS
-			imgui_fsh
-			imgui_vsh
-	)
-
-	nx_generate_nacp(${FTPD_TARGET}.nacp
-		NAME "${PROJECT_NAME} pro"
-		AUTHOR "(c) 2026 Michael Theall, Dave Murphy, TuxSH"
-		VERSION "${PROJECT_VERSION}${FTPD_PATCH}"
-	)
-
-	nx_create_nro(${FTPD_TARGET}
-		NACP ${FTPD_TARGET}.nacp
-		ICON meta/${PROJECT_NAME}.jpg
-		ROMFS ${PROJECT_NAME}_romfs
-	)
-elseif(NINTENDO_3DS)
+if(NINTENDO_3DS)
 	target_sources(${FTPD_TARGET} PRIVATE
 		source/3ds/platform.cpp
 	)

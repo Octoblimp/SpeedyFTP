@@ -164,23 +164,6 @@ UniqueFtpConfig FtpConfig::load (gsl::not_null<gsl::czstring> const path_)
 				    val.data ());
 		}
 #endif
-#ifdef __SWITCH__
-		else if (key == "ap")
-		{
-			if (val == "0")
-				config->m_enableAP = false;
-			else if (val == "1")
-				config->m_enableAP = true;
-			else
-				error ("Invalid value for ap: %.*s\n",
-				    gsl::narrow_cast<int> (val.size ()),
-				    val.data ());
-		}
-		else if (key == "ssid")
-			config->m_ssid = val;
-		else if (key == "passphrase")
-			config->m_passphrase = val;
-#endif
 	}
 
 	config->setPort (port);
@@ -218,14 +201,6 @@ bool FtpConfig::save (gsl::not_null<gsl::czstring> const path_)
 	(void)std::fprintf (fp, "mtime=%u\n", m_getMTime);
 #endif
 
-#ifdef __SWITCH__
-	(void)std::fprintf (fp, "ap=%u\n", m_enableAP);
-	if (!m_ssid.empty ())
-		(void)std::fprintf (fp, "ssid=%s\n", m_ssid.c_str ());
-	if (!m_passphrase.empty ())
-		(void)std::fprintf (fp, "passphrase=%s\n", m_passphrase.c_str ());
-#endif
-
 	return true;
 }
 
@@ -261,23 +236,6 @@ bool FtpConfig::getMTime () const
 }
 #endif
 
-#ifdef __SWITCH__
-bool FtpConfig::enableAP () const
-{
-	return m_enableAP;
-}
-
-std::string const &FtpConfig::ssid () const
-{
-	return m_ssid;
-}
-
-std::string const &FtpConfig::passphrase () const
-{
-	return m_passphrase;
-}
-#endif
-
 void FtpConfig::setUser (std::string_view const user_)
 {
 	m_user = user_.substr (0, user_.find_first_of ('\0'));
@@ -304,14 +262,7 @@ bool FtpConfig::setPort (std::string_view const port_)
 
 bool FtpConfig::setPort (std::uint16_t const port_)
 {
-#ifdef __SWITCH__
-	// Switch is not allowed < 1024, except 0
-	if (port_ < 1024 && port_ != 0)
-	{
-		errno = EPERM;
-		return false;
-	}
-#elif defined(__NDS__) || defined(__3DS__)
+#if defined(__NDS__) || defined(__3DS__)
 	// 3DS is allowed < 1024, but not 0
 	// NDS is allowed < 1024, but 0 crashes the app
 	if (port_ == 0)
@@ -347,22 +298,5 @@ bool FtpConfig::setDeflateLevel (int const level_)
 void FtpConfig::setGetMTime (bool const getMTime_)
 {
 	m_getMTime = getMTime_;
-}
-#endif
-
-#ifdef __SWITCH__
-void FtpConfig::setEnableAP (bool const enable_)
-{
-	m_enableAP = enable_;
-}
-
-void FtpConfig::setSSID (std::string_view const ssid_)
-{
-	m_ssid = ssid_.substr (0, ssid_.find_first_of ('\0'));
-}
-
-void FtpConfig::setPassphrase (std::string_view const passphrase_)
-{
-	m_passphrase = passphrase_.substr (0, passphrase_.find_first_of ('\0'));
 }
 #endif

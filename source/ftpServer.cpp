@@ -426,7 +426,7 @@ std::string FtpServer::getFreeSpace ()
 void FtpServer::updateFreeSpace ()
 {
 	statvfs_t st = {};
-#if defined(__NDS__) || defined(__3DS__) || defined(__SWITCH__)
+#if defined(__NDS__) || defined(__3DS__)
 	if (::statvfs ("sdmc:/", &st) != 0)
 #else
 	if (::statvfs ("/", &st) != 0)
@@ -541,7 +541,7 @@ void FtpServer::showMenu ()
 
 	if (ImGui::BeginMenuBar ())
 	{
-#if defined(__3DS__) || defined(__SWITCH__)
+#if defined(__3DS__)
 		if (ImGui::BeginMenu ("Menu \xee\x80\x83")) // Y Button
 #else
 		if (ImGui::BeginMenu ("Menu"))
@@ -635,16 +635,6 @@ void FtpServer::showMenu ()
 
 #ifdef __3DS__
 			m_getMTimeSetting = m_config->getMTime ();
-#endif
-
-#ifdef __SWITCH__
-			m_enableAPSetting = m_config->enableAP ();
-
-			m_ssidSetting = m_config->ssid ();
-			m_ssidSetting.resize (19);
-
-			m_passphraseSetting = m_config->passphrase ();
-			m_passphraseSetting.resize (63);
 #endif
 
 			ImGui::OpenPopup ("Settings");
@@ -782,26 +772,6 @@ void FtpServer::showSettings ()
 		ImGui::Checkbox ("Get mtime", &m_getMTimeSetting);
 #endif
 
-#ifdef __SWITCH__
-		ImGui::Checkbox ("Enable Access Point", &m_enableAPSetting);
-
-		ImGui::InputText ("SSID",
-		    m_ssidSetting.data (),
-		    m_ssidSetting.size (),
-		    ImGuiInputTextFlags_AutoSelectAll);
-		auto const ssidError = platform::validateSSID (m_ssidSetting);
-		if (ssidError)
-			ImGui::TextColored (ImVec4 (1.0f, 0.4f, 0.4f, 1.0f), ssidError);
-
-		ImGui::InputText ("Passphrase",
-		    m_passphraseSetting.data (),
-		    m_passphraseSetting.size (),
-		    ImGuiInputTextFlags_AutoSelectAll | ImGuiInputTextFlags_Password);
-		auto const passphraseError = platform::validatePassphrase (m_passphraseSetting);
-		if (passphraseError)
-			ImGui::TextColored (ImVec4 (1.0f, 0.4f, 0.4f, 1.0f), passphraseError);
-#endif
-
 		static ImVec2 const sizes[] = {
 		    ImGui::CalcTextSize ("Apply"),
 		    ImGui::CalcTextSize ("Save"),
@@ -850,13 +820,6 @@ void FtpServer::showSettings ()
 			m_config->setGetMTime (m_getMTimeSetting);
 #endif
 
-#ifdef __SWITCH__
-			m_config->setEnableAP (m_enableAPSetting);
-			m_config->setSSID (m_ssidSetting);
-			m_config->setPassphrase (m_passphraseSetting);
-			m_apError = false;
-#endif
-
 			UniqueSocket socket;
 			LOCKED (socket = std::move (m_socket));
 
@@ -884,11 +847,6 @@ void FtpServer::showSettings ()
 			m_getMTimeSetting = defaults->getMTime ();
 #endif
 
-#ifdef __SWITCH__
-			m_enableAPSetting   = defaults->enableAP ();
-			m_ssidSetting       = defaults->ssid ();
-			m_passphraseSetting = defaults->passphrase ();
-#endif
 		}
 
 		if (apply || save || cancel)
@@ -972,30 +930,6 @@ void FtpServer::showAbout ()
 			ImGui::TreePop ();
 		}
 
-#elif defined(__SWITCH__)
-		if (ImGui::TreeNode (g_libnxVersion))
-		{
-			ImGui::TextWrapped ("%s", g_libnxCopyright);
-			ImGui::Separator ();
-			ImGui::TextWrapped ("%s", g_libnxLicense);
-			ImGui::TreePop ();
-		}
-
-		if (ImGui::TreeNode (g_deko3dVersion))
-		{
-			ImGui::TextWrapped ("%s", g_deko3dCopyright);
-			ImGui::Separator ();
-			ImGui::TextWrapped ("%s", g_zlibLicense);
-			ImGui::TreePop ();
-		}
-
-		if (ImGui::TreeNode (g_zstdVersion))
-		{
-			ImGui::TextWrapped ("%s", g_zstdCopyright);
-			ImGui::Separator ();
-			ImGui::TextWrapped ("%s", g_zstdLicense);
-			ImGui::TreePop ();
-		}
 #else
 		if (ImGui::TreeNode (g_glfwVersion))
 		{
@@ -1006,7 +940,7 @@ void FtpServer::showAbout ()
 		}
 #endif
 
-#if defined(__NDS__) || defined(__3DS__) || defined(__SWITCH__)
+#if defined(__NDS__) || defined(__3DS__)
 		if (ImGui::TreeNode (g_globVersion))
 		{
 			ImGui::TextWrapped ("%s", g_globCopyright);
@@ -1033,25 +967,6 @@ void FtpServer::loop ()
 {
 	if (!m_socket)
 	{
-#ifndef CLASSIC
-#ifdef __SWITCH__
-		if (!m_apError)
-		{
-			bool enable;
-			std::string ssid;
-			std::string passphrase;
-
-			{
-				auto const lock = m_config->lockGuard ();
-				enable          = m_config->enableAP ();
-				ssid            = m_config->ssid ();
-				passphrase      = m_config->passphrase ();
-			}
-
-			m_apError = !platform::enableAP (enable, ssid, passphrase);
-		}
-#endif
-#endif
 
 		// a failed bind/listen (port still held by the old socket) is retried
 		// once a second, not every loop

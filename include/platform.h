@@ -28,8 +28,6 @@
 #include <nds.h>
 #elif defined(__3DS__)
 #include <3ds.h>
-#elif defined(__SWITCH__)
-#include <switch.h>
 #endif
 
 #include <chrono>
@@ -48,24 +46,6 @@ namespace platform
 {
 /// \brief Initialize platform
 bool init ();
-
-#ifdef __SWITCH__
-/// \brief Enable access point
-/// \param enable_ Whether to enable access point
-/// \param ssid_ SSID
-/// \param passphrase_ Passphrase
-bool enableAP (bool enable_, std::string const &ssid_, std::string const &passphrase_);
-
-/// \brief Check if SSID is valid
-/// \param ssid_ SSID to check
-/// \returns empty string on success, error message on failure
-char const *validateSSID (std::string const &ssid_);
-
-/// \brief Check if passphrase is valid
-/// \param passphrase_ Passphrase to check
-/// \returns empty string on success, error message on failure
-char const *validatePassphrase (std::string const &passphrase_);
-#endif
 
 /// \brief Whether network is visible
 bool networkVisible ();

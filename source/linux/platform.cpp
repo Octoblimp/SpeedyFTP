@@ -208,7 +208,7 @@ bool platform::networkAddress (SockAddr &addr_)
 
 std::string const &platform::hostname ()
 {
-	static std::string hostname = "switch-ftpd.local";
+	static std::string hostname = "speedyftp.local";
 	if (hostname.empty ())
 	{
 		std::string buffer (256, '\0');

@@ -34,22 +34,11 @@ extern char const *const g_citro3dVersion;
 extern char const *const g_citro3dCopyright;
 #endif
 
-#ifdef __SWITCH__
-extern char const *const g_libnxVersion;
-extern char const *const g_deko3dVersion;
-extern char const *const g_zstdVersion;
-extern char const *const g_libnxCopyright;
-extern char const *const g_deko3dCopyright;
-extern char const *const g_zstdCopyright;
-extern char const *const g_libnxLicense;
-extern char const *const g_zstdLicense;
-#endif
-
 #if !defined(__NDS__)
 extern char const *const g_zlibLicense;
 #endif
 
-#if !defined(__NDS__) && !defined(__3DS__) && !defined(__SWITCH__)
+#if !defined(__NDS__) && !defined(__3DS__)
 extern char const *const g_glfwVersion;
 extern char const *const g_glfwCopyright;
 #else

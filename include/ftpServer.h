@@ -171,11 +171,6 @@ private:
 	/// \brief Whether to show settings menu
 	bool m_showSettings = false;
 
-#ifdef __SWITCH__
-	/// \brief Whether to show access point menu
-	bool m_showAP = false;
-#endif
-
 	/// \brief Whether to show about window
 	bool m_showAbout = false;
 
@@ -202,18 +197,5 @@ private:
 	bool m_getMTimeSetting;
 #endif
 
-#ifdef __SWITCH__
-	/// \brief Whether an error occurred enabling access point
-	std::atomic_bool m_apError = false;
-
-	/// \brief Enable access point setting
-	bool m_enableAPSetting;
-
-	/// \brief Access point SSID setting
-	std::string m_ssidSetting;
-
-	/// \brief Access point passphrase setting
-	std::string m_passphraseSetting;
-#endif
 #endif
 };

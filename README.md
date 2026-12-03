@@ -5,8 +5,8 @@ is a fork of [mtheall/ftpd](https://github.com/mtheall/ftpd) (v3.2.2), built
 for multi-gigabyte files like disk images, where stock ftpd's speed tends to
 swing from 1 MB/s down to 0 B/s and back.
 
-SpeedyFTP is 3DS only. ftpd's NDS and Switch code is still in the tree, but
-SpeedyFTP doesn't build, test or release for those systems.
+SpeedyFTP is 3DS only. ftpd's NDS code is still in the tree, but SpeedyFTP
+doesn't build, test or release for the NDS. The Switch version has been removed.
 
 ## Download
 
