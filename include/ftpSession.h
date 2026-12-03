@@ -131,6 +131,8 @@ private:
 	constexpr static auto DATA_ACCEPT_FAILURE_TIMEOUT = std::chrono::seconds (10);
 	/// \brief Delay between those retries
 	constexpr static auto DATA_ACCEPT_RETRY_DELAY = std::chrono::milliseconds (50);
+	/// \brief How long a closed socket may wait for the peer to close its end
+	constexpr static auto PENDING_CLOSE_TIMEOUT = std::chrono::seconds (10);
 
 	/// \brief Session state
 	enum class State
@@ -282,6 +284,8 @@ private:
 
 	/// \brief Sockets pending close
 	std::vector<SharedSocket> m_pendingCloseSocket;
+	/// \brief Drop pending-close sockets the peer never closed after this
+	std::chrono::steady_clock::time_point m_pendingCloseDeadline;
 
 	/// \brief Command buffer
 	IOBuffer m_commandBuffer;

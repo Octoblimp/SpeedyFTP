@@ -710,7 +710,11 @@ bool FtpSession::dead ()
 	if (m_commandSocket || m_pasvSocket || m_dataSocket)
 		return false;
 
-	return true;
+	// sockets still closing hold the last reply (221 after QUIT) and the FIN
+	// behind it. Freeing the session now would destroy them, and with linger 0
+	// that discards whatever wasn't sent yet. On a busy 3DS the 221 was often
+	// still queued, so the client never got it and waited out its timeout.
+	return m_pendingCloseSocket.empty ();
 }
 
 void FtpSession::draw ()
@@ -874,7 +878,12 @@ bool FtpSession::poll (std::vector<UniqueFtpSession> const &sessions_)
 			// must not take the server (and every other client) down with it
 			error ("poll: %s\n", std::strerror (errno));
 			for (auto &session : sessions_)
+			{
+#ifndef __NDS__
+				auto const lock = std::scoped_lock (session->m_lock);
+#endif
 				session->m_pendingCloseSocket.clear ();
+			}
 		}
 		else
 		{
@@ -895,10 +904,29 @@ bool FtpSession::poll (std::vector<UniqueFtpSession> const &sessions_)
 							continue;
 						}
 
+#ifndef __NDS__
+						auto const lock = std::scoped_lock (session->m_lock);
+#endif
 						it = session->m_pendingCloseSocket.erase (it);
 					}
 				}
 			}
+		}
+	}
+
+	// a peer that never closes its end must not keep a closing session (and
+	// its slot) forever
+	{
+		auto const now = std::chrono::steady_clock::now ();
+		for (auto &session : sessions_)
+		{
+			if (session->m_pendingCloseSocket.empty () || now < session->m_pendingCloseDeadline)
+				continue;
+
+#ifndef __NDS__
+			auto const lock = std::scoped_lock (session->m_lock);
+#endif
+			session->m_pendingCloseSocket.clear ();
 		}
 	}
 
@@ -907,6 +935,10 @@ bool FtpSession::poll (std::vector<UniqueFtpSession> const &sessions_)
 	bool asyncWait = false;
 	for (auto &session : sessions_)
 	{
+		// only closing sockets left: nothing to read, write or transfer
+		if (!session->m_commandSocket && !session->m_pasvSocket && !session->m_dataSocket)
+			continue;
+
 #ifndef __NDS__
 		// a checksum is running: leave further commands unread until it is
 		// answered, and poll briefly so the answer goes out soon
@@ -1022,6 +1054,11 @@ bool FtpSession::poll (std::vector<UniqueFtpSession> const &sessions_)
 			}
 		}
 #endif
+
+		// only closing sockets left (handled above): the session is freed once
+		// they finish, as before; don't run transfer steps without sockets
+		if (!session->m_commandSocket && !session->m_pasvSocket && !session->m_dataSocket)
+			continue;
 
 		bool handled = false;
 		for (auto const &i : pollInfo)
@@ -1145,9 +1182,10 @@ bool FtpSession::poll (std::vector<UniqueFtpSession> const &sessions_)
 
 		if (!handled && now - session->m_timestamp >= IDLE_TIMEOUT)
 		{
+			// back to COMMAND too: a session may now outlive its sockets while
+			// they finish closing, and must not be left mid-transfer without them
 			session->closeCommand ();
-			session->closePasv ();
-			session->closeData ();
+			session->setState (State::COMMAND, true, true);
 		}
 	}
 
@@ -1214,6 +1252,7 @@ void FtpSession::closeSocket (SharedSocket &socket_)
 		socket_->shutdown (SHUT_WR);
 		socket_->setLinger (true, 0s);
 		LOCKED (m_pendingCloseSocket.emplace_back (std::move (socket_)));
+		m_pendingCloseDeadline = std::chrono::steady_clock::now () + PENDING_CLOSE_TIMEOUT;
 	}
 	else
 		LOCKED (socket_.reset ());
